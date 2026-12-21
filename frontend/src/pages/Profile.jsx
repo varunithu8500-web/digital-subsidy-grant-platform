@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { getBeneficiaryById } from '../services/api';
+import { authFetch, getBeneficiaryById } from '../services/api';
 import './Profile.css';
 
 const API_BASE = '/api/v1';
@@ -17,8 +17,8 @@ function Profile() {
     const [editForm, setEditForm] = useState({});
 
     useEffect(() => {
-        const beneficiaryId = localStorage.getItem('beneficiaryId');
-        const isLoggedIn = localStorage.getItem('isLoggedIn');
+        const beneficiaryId = sessionStorage.getItem('beneficiaryId');
+        const isLoggedIn = sessionStorage.getItem('isLoggedIn');
 
         if (!beneficiaryId || isLoggedIn !== 'true') {
             navigate('/login');
@@ -79,7 +79,7 @@ function Profile() {
         setError('');
         setSuccess('');
 
-        const beneficiaryId = localStorage.getItem('beneficiaryId');
+        const beneficiaryId = sessionStorage.getItem('beneficiaryId');
 
         const payload = {
             age: editForm.age === '' ? null : Number(editForm.age),
@@ -106,7 +106,7 @@ function Profile() {
         };
 
         try {
-            const response = await fetch(
+            const response = await authFetch(
                 `${API_BASE}/beneficiaries/${beneficiaryId}`,
                 {
                     method: 'PATCH',
@@ -114,7 +114,8 @@ function Profile() {
                         'Content-Type': 'application/json',
                     },
                     body: JSON.stringify(payload),
-                }
+                },
+                'beneficiary'
             );
 
             const responseText = await response.text();

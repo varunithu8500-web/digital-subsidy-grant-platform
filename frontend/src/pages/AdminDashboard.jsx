@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { authFetch, clearOfficerSession } from '../services/api';
 import './AdminDashboard.css';
 
 const API_BASE = '/api/v1';
@@ -103,8 +104,10 @@ function AdminDashboard() {
             setLoading(true);
             setError('');
 
-            const response = await fetch(
-                `${API_BASE}/schemes/admin/all`
+            const response = await authFetch(
+                `${API_BASE}/schemes/admin/all`,
+                {},
+                'officer'
             );
 
             if (!response.ok) {
@@ -195,7 +198,7 @@ function AdminDashboard() {
                 active: selectedScheme.active
             };
 
-            const response = await fetch(
+            const response = await authFetch(
                 `${API_BASE}/schemes/${selectedScheme.id}`,
                 {
                     method: 'PUT',
@@ -203,7 +206,8 @@ function AdminDashboard() {
                         'Content-Type': 'application/json'
                     },
                     body: JSON.stringify(updatedScheme)
-                }
+                },
+                'officer'
             );
 
             if (!response.ok) {
@@ -244,8 +248,10 @@ function AdminDashboard() {
             setOfficersLoading(true);
             setError('');
 
-            const response = await fetch(
-                `${API_BASE}/admin/officers`
+            const response = await authFetch(
+                `${API_BASE}/admin/officers`,
+                {},
+                'officer'
             );
 
             if (!response.ok) {
@@ -393,13 +399,17 @@ function AdminDashboard() {
                 ? 'PUT'
                 : 'POST';
 
-            const response = await fetch(url, {
-                method,
-                headers: {
-                    'Content-Type': 'application/json'
+            const response = await authFetch(
+                url,
+                {
+                    method,
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(payload)
                 },
-                body: JSON.stringify(payload)
-            });
+                'officer'
+            );
 
             const responseText = await response.text();
 
@@ -485,11 +495,12 @@ function AdminDashboard() {
             setError('');
             setSuccess('');
 
-            const response = await fetch(
+            const response = await authFetch(
                 `${API_BASE}/admin/officers/${officer.id}`,
                 {
                     method: 'DELETE'
-                }
+                },
+                'officer'
             );
 
             if (!response.ok) {
@@ -543,11 +554,12 @@ function AdminDashboard() {
             setError('');
             setSuccess('');
 
-            const response = await fetch(
+            const response = await authFetch(
                 `${API_BASE}/admin/officers/${officer.id}/reactivate`,
                 {
                     method: 'PUT'
-                }
+                },
+                'officer'
             );
 
             if (!response.ok) {
@@ -632,8 +644,10 @@ function AdminDashboard() {
             setBudgetsLoading(true);
             setError('');
 
-            const response = await fetch(
-                `${API_BASE}/admin/budgets`
+            const response = await authFetch(
+                `${API_BASE}/admin/budgets`,
+                {},
+                'officer'
             );
 
             if (!response.ok) {
@@ -742,13 +756,17 @@ function AdminDashboard() {
 
             const method = editingBudget ? 'PUT' : 'POST';
 
-            const response = await fetch(url, {
-                method,
-                headers: {
-                    'Content-Type': 'application/json'
+            const response = await authFetch(
+                url,
+                {
+                    method,
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(payload)
                 },
-                body: JSON.stringify(payload)
-            });
+                'officer'
+            );
 
             const responseText = await response.text();
 
@@ -822,11 +840,12 @@ function AdminDashboard() {
             setError('');
             setSuccess('');
 
-            const response = await fetch(
+            const response = await authFetch(
                 `${API_BASE}/admin/budgets/${budget.id}`,
                 {
                     method: 'DELETE'
-                }
+                },
+                'officer'
             );
 
             if (!response.ok) {
@@ -871,11 +890,12 @@ function AdminDashboard() {
             setError('');
             setSuccess('');
 
-            const response = await fetch(
+            const response = await authFetch(
                 `${API_BASE}/admin/budgets/${budget.id}/reactivate`,
                 {
                     method: 'PUT'
-                }
+                },
+                'officer'
             );
 
             const responseText = await response.text();
@@ -1321,12 +1341,7 @@ function AdminDashboard() {
     ============================================================ */
 
     const logout = () => {
-        sessionStorage.removeItem('officerLoggedIn');
-        sessionStorage.removeItem('officerId');
-        sessionStorage.removeItem('officerUsername');
-        sessionStorage.removeItem('officerName');
-        sessionStorage.removeItem('officerRole');
-        sessionStorage.removeItem('officerDistrict');
+        clearOfficerSession();
 
         navigate('/officer/login');
     };

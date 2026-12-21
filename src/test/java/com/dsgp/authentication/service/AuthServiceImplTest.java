@@ -2,7 +2,12 @@ package com.dsgp.authentication.service;
 
 import com.dsgp.authentication.dto.LoginRequest;
 import com.dsgp.authentication.dto.LoginResponse;
+import com.dsgp.authentication.dto.OfficerLoginRequest;
+import com.dsgp.authentication.dto.OfficerLoginResponse;
+import com.dsgp.authentication.entity.Officer;
+import com.dsgp.authentication.entity.OfficerRole;
 import com.dsgp.authentication.repository.OfficerRepository;
+import com.dsgp.authentication.security.JwtService;
 import com.dsgp.beneficiary.entity.Beneficiary;
 import com.dsgp.beneficiary.entity.RegistrationStatus;
 import com.dsgp.beneficiary.repository.BeneficiaryRepository;
@@ -15,6 +20,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,6 +45,7 @@ class AuthServiceImplTest {
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private OfficerOtpService officerOtpService;
     @Mock private EmailOtpService emailOtpService;
+    @Mock private JwtService jwtService;
 
     @InjectMocks
     private AuthServiceImpl authService;
@@ -129,26 +136,27 @@ class AuthServiceImplTest {
     }
 
     // ════════════════════════════════════════════════════════════════════════
-    // Legacy account - immediate pass-through (backward compatibility)
+    // Unverified beneficiary accounts (must not bypass email verification)
     // ════════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("Legacy account login")
+    @DisplayName("Unverified beneficiary protection")
     class LegacyLogin {
 
         @Test
-        @DisplayName("grants session immediately for legacy accounts (emailVerified=false, otpCode=null)")
-        void login_legacyAccount_grantsSessionImmediately() {
+        @DisplayName("blocks login when emailVerified=false even if otpCode is null")
+        void login_legacyUnverifiedAccount_blockedWithoutBypass() {
             Beneficiary b = legacyBeneficiary();
             given(beneficiaryRepository.findFirstByEmail("legacy@example.com")).willReturn(Optional.of(b));
             given(passwordEncoder.matches("pass", b.getPassword())).willReturn(true);
 
             LoginResponse r = authService.login(loginRequest("legacy@example.com", "pass"));
 
-            assertThat(r.isSuccess()).isTrue();
+            assertThat(r.isSuccess()).isFalse();
             assertThat(r.isOtpRequired()).isFalse();
-            assertThat(r.getBeneficiaryId()).isEqualTo(11);
-            assertThat(r.getName()).isEqualTo("Legacy User");
+            assertThat(r.getBeneficiaryId()).isNull();
+            assertThat(r.getName()).isNull();
+            assertThat(r.getMessage()).containsIgnoringCase("verify your email");
             then(emailOtpService).should(never()).sendLoginOtp(anyString());
         }
     }
@@ -177,7 +185,9 @@ class AuthServiceImplTest {
             // Session NOT granted yet - beneficiaryId and name must be null
             assertThat(r.getBeneficiaryId()).isNull();
             assertThat(r.getName()).isNull();
+            assertThat(r.getToken()).isNull();
             then(emailOtpService).should().sendLoginOtp("verified@example.com");
+            then(jwtService).shouldHaveNoInteractions();
         }
 
         @Test
@@ -194,6 +204,101 @@ class AuthServiceImplTest {
             assertThat(r.isSuccess()).isFalse();
             assertThat(r.isOtpRequired()).isFalse();
             assertThat(r.getBeneficiaryId()).isNull();
+        }
+
+        @Test
+        @DisplayName("skips login OTP within 24-hour trust window for verified beneficiary")
+        void login_withinTrustWindow_grantsSessionWithoutOtp() {
+            Beneficiary b = verifiedBeneficiary();
+            b.setLastOtpVerifiedAt(LocalDateTime.now().minusHours(6));
+            given(beneficiaryRepository.findFirstByEmail("verified@example.com")).willReturn(Optional.of(b));
+            given(passwordEncoder.matches("pass", b.getPassword())).willReturn(true);
+            given(jwtService.generateBeneficiaryToken(b)).willReturn("beneficiary.trust.jwt");
+            given(jwtService.getExpirationSeconds()).willReturn(86400L);
+
+            LoginResponse r = authService.login(loginRequest("verified@example.com", "pass"));
+
+            assertThat(r.isSuccess()).isTrue();
+            assertThat(r.isOtpRequired()).isFalse();
+            assertThat(r.getBeneficiaryId()).isEqualTo(10);
+            assertThat(r.getName()).isEqualTo("Verified User");
+            assertThat(r.getToken()).isEqualTo("beneficiary.trust.jwt");
+            assertThat(r.getTokenType()).isEqualTo("Bearer");
+            assertThat(r.getExpiresIn()).isEqualTo(86400L);
+            then(emailOtpService).should(never()).sendLoginOtp(anyString());
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    // Officer login — identity non-disclosure & 24h trust window
+    // ════════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("Officer login security")
+    class OfficerLoginSecurity {
+
+        private Officer officerStub(LocalDateTime lastOtpVerifiedAt) {
+            return Officer.builder()
+                    .id(7L)
+                    .username("district.officer1")
+                    .password("$2a$10$hashed")
+                    .fullName("Anita Desai")
+                    .email("anita@dsgp.gov.in")
+                    .role(OfficerRole.DISTRICT_OFFICER)
+                    .district("Pune")
+                    .active(true)
+                    .lastOtpVerifiedAt(lastOtpVerifiedAt)
+                    .build();
+        }
+
+        @Test
+        @DisplayName("does not disclose username, fullName, role, or district when OTP is required")
+        void officerLogin_otpRequired_hidesIdentityDetails() {
+            Officer o = officerStub(null);
+            given(officerRepository.findByEmail("anita@dsgp.gov.in")).willReturn(Optional.of(o));
+            given(passwordEncoder.matches("secret", o.getPassword())).willReturn(true);
+            willDoNothing().given(officerOtpService).sendOtp(7L);
+
+            OfficerLoginResponse r = authService.officerLogin(
+                    new OfficerLoginRequest("anita@dsgp.gov.in", "secret")
+            );
+
+            assertThat(r.isSuccess()).isTrue();
+            assertThat(r.isOtpRequired()).isTrue();
+            assertThat(r.getOfficerId()).isEqualTo(7L);
+            assertThat(r.getUsername()).isNull();
+            assertThat(r.getFullName()).isNull();
+            assertThat(r.getRole()).isNull();
+            assertThat(r.getDistrict()).isNull();
+            assertThat(r.getToken()).isNull();
+            then(officerOtpService).should().sendOtp(7L);
+            then(jwtService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("returns full officer session details when within 24-hour trust window")
+        void officerLogin_withinTrustWindow_returnsSessionDetails() {
+            Officer o = officerStub(LocalDateTime.now().minusHours(2));
+            given(officerRepository.findByEmail("anita@dsgp.gov.in")).willReturn(Optional.of(o));
+            given(passwordEncoder.matches("secret", o.getPassword())).willReturn(true);
+            given(jwtService.generateOfficerToken(o)).willReturn("officer.trust.jwt");
+            given(jwtService.getExpirationSeconds()).willReturn(86400L);
+
+            OfficerLoginResponse r = authService.officerLogin(
+                    new OfficerLoginRequest("anita@dsgp.gov.in", "secret")
+            );
+
+            assertThat(r.isSuccess()).isTrue();
+            assertThat(r.isOtpRequired()).isFalse();
+            assertThat(r.getOfficerId()).isEqualTo(7L);
+            assertThat(r.getUsername()).isEqualTo("district.officer1");
+            assertThat(r.getFullName()).isEqualTo("Anita Desai");
+            assertThat(r.getRole()).isEqualTo(OfficerRole.DISTRICT_OFFICER);
+            assertThat(r.getDistrict()).isEqualTo("Pune");
+            assertThat(r.getToken()).isEqualTo("officer.trust.jwt");
+            assertThat(r.getTokenType()).isEqualTo("Bearer");
+            assertThat(r.getExpiresIn()).isEqualTo(86400L);
+            then(officerOtpService).should(never()).sendOtp(anyLong());
         }
     }
 }

@@ -1,22 +1,15 @@
 package com.dsgp.authentication.dto;
 
 import com.dsgp.authentication.entity.OfficerRole;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
 /**
  * Response returned after the first step of officer login (username + password).
  *
- * <p>For {@code FIELD_OFFICER}, {@code DISTRICT_OFFICER}, and
- * {@code FINANCE_APPROVER} roles, {@code otpRequired} is set to {@code true}
- * and no session data should be stored until the OTP step is completed.
- *
- * <p>For {@code ADMIN} accounts, {@code otpRequired} is {@code false} and the
- * full session fields are populated — the officer can proceed directly to
- * their dashboard.
- *
- * <p>On failure, only {@code success} and {@code message} are populated;
- * all other fields are {@code null}/{@code false}.
+ * <p>When {@code otpRequired = true}, identity fields and JWT fields remain {@code null}
+ * until second-factor OTP verification succeeds.
  */
 @Data
 @AllArgsConstructor
@@ -30,29 +23,46 @@ public class OfficerLoginResponse {
 
     /**
      * Officer primary key.
-     * Present on success for all roles so the OTP step can reference it.
+     * Present on success so the OTP step can reference it.
      */
     private Long officerId;
 
-    /** Login username — present on success. */
+    /** Login username — omitted until OTP verification completes. */
     private String username;
 
-    /** Display name — present on success. */
+    /** Display name — omitted until OTP verification completes. */
     private String fullName;
 
-    /** Officer role — present on success. */
+    /** Officer role — omitted until OTP verification completes. */
     private OfficerRole role;
 
-    /** District — present on success (null for Finance Approvers). */
+    /** District — omitted until OTP verification completes (null for Finance Approvers). */
     private String district;
 
     /**
      * {@code true} when the frontend must collect and submit a 6-digit OTP
      * before granting access to the dashboard.
-     *
-     * <p>Set to {@code true} for {@code FIELD_OFFICER}, {@code DISTRICT_OFFICER},
-     * and {@code FINANCE_APPROVER} after successful password verification.
-     * {@code false} for {@code ADMIN} (OTP not required).
      */
     private boolean otpRequired;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String token;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String tokenType;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Long expiresIn;
+
+    public OfficerLoginResponse(
+            boolean success,
+            String message,
+            Long officerId,
+            String username,
+            String fullName,
+            OfficerRole role,
+            String district,
+            boolean otpRequired) {
+        this(success, message, officerId, username, fullName, role, district, otpRequired, null, null, null);
+    }
 }

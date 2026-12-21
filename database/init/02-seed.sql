@@ -19,6 +19,8 @@
 -- is safe and idempotent.
 -- =============================================================================
 
+SET NAMES utf8mb4;
+
 INSERT IGNORE INTO schemes
     (id, scheme_name, description,
      min_age, max_age, max_annual_income, max_land_holding,

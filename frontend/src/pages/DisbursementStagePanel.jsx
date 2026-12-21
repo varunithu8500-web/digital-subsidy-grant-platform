@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from "react";
+import { authFetch, downloadProtectedFile } from "../services/api";
 import "./DisbursementStagePanel.css";
 
-const API_BASE = "/api/v1/api/disbursements";
+const API_BASE = "/api/v1/disbursements";
 const DOCUMENT_API_BASE = "/api/v1";
 
 
 /*
  * Logged-in government officer ID.
- * OfficerLogin stores this value in localStorage after successful login.
+ * OfficerLogin stores this value in sessionStorage after successful login.
  */
 const getOfficerId = () =>
-    localStorage.getItem("officerId");
+    sessionStorage.getItem("officerId");
 
 
 const getComplianceInfo = (stage) => {
@@ -234,8 +235,10 @@ export default function DisbursementStagePanel({ application }) {
 
         try {
 
-            const response = await fetch(
-                `${DOCUMENT_API_BASE}/beneficiaries/${beneficiaryId}/documents/application/${applicationId}/stage/${stage.stageNumber}`
+            const response = await authFetch(
+                `${DOCUMENT_API_BASE}/beneficiaries/${beneficiaryId}/documents/application/${applicationId}/stage/${stage.stageNumber}`,
+                {},
+                "officer"
             );
 
             if (!response.ok) {
@@ -328,8 +331,10 @@ export default function DisbursementStagePanel({ application }) {
              * Step 1:
              * Load disbursement plan.
              */
-            const planResponse = await fetch(
-                `${API_BASE}/application/${applicationId}/plan`
+            const planResponse = await authFetch(
+                `${API_BASE}/application/${applicationId}/plan`,
+                {},
+                "officer"
             );
 
             if (planResponse.status === 404) {
@@ -370,8 +375,10 @@ export default function DisbursementStagePanel({ application }) {
                 );
             }
 
-            const stagesResponse = await fetch(
-                `${API_BASE}/${planData.id}/stages`
+            const stagesResponse = await authFetch(
+                `${API_BASE}/${planData.id}/stages`,
+                {},
+                "officer"
             );
 
             if (!stagesResponse.ok) {
@@ -516,11 +523,12 @@ export default function DisbursementStagePanel({ application }) {
                 planParams.set("officerId", officerId);
             }
 
-            const response = await fetch(
+            const response = await authFetch(
                 `${API_BASE}/application/${applicationId}/plan?${planParams.toString()}`,
                 {
                     method: "POST"
-                }
+                },
+                "officer"
             );
 
             const data = await response
@@ -580,11 +588,12 @@ export default function DisbursementStagePanel({ application }) {
                 ? `?officerId=${encodeURIComponent(officerId)}`
                 : "";
 
-            const response = await fetch(
+            const response = await authFetch(
                 `${API_BASE}/stages/${stageId}/verify${officerQuery}`,
                 {
                     method: "PUT"
-                }
+                },
+                "officer"
             );
 
             const data = await response
@@ -648,11 +657,12 @@ export default function DisbursementStagePanel({ application }) {
                 ? `?officerId=${encodeURIComponent(officerId)}`
                 : "";
 
-            const response = await fetch(
+            const response = await authFetch(
                 `${API_BASE}/stages/${stageId}/release${officerQuery}`,
                 {
                     method: "PUT"
-                }
+                },
+                "officer"
             );
 
             const data = await response
@@ -660,7 +670,11 @@ export default function DisbursementStagePanel({ application }) {
                 .catch(() => null);
 
             if (!response.ok) {
+                if (data?.treasuryStatus === "FAILED") {
+                    await loadPlanAndStages();
+                }
                 throw new Error(
+                    data?.treasuryRemarks ||
                     data?.message ||
                     data?.error ||
                     "Unable to release stage."
@@ -668,7 +682,9 @@ export default function DisbursementStagePanel({ application }) {
             }
 
             setSuccess(
-                "Stage released successfully."
+                data?.treasuryMode === "MOCK"
+                    ? `Stage released (MOCK — ref: ${data.treasuryReferenceNo}). SIMULATED — NO REAL FUNDS TRANSFERRED.`
+                    : "Stage released successfully."
             );
 
             await loadPlanAndStages();
@@ -759,11 +775,12 @@ export default function DisbursementStagePanel({ application }) {
             }
 
 
-            const response = await fetch(
+            const response = await authFetch(
                 `${API_BASE}/stages/${stageId}/compliance?${params.toString()}`,
                 {
                     method: "PUT"
-                }
+                },
+                "officer"
             );
 
 
@@ -830,7 +847,7 @@ export default function DisbursementStagePanel({ application }) {
      * VIEW DOCUMENT
      * ============================================================
      */
-    const handleViewDocument = (documentId) => {
+    const handleViewDocument = async (documentId) => {
 
         if (
             !beneficiaryId ||
@@ -847,11 +864,18 @@ export default function DisbursementStagePanel({ application }) {
             `${DOCUMENT_API_BASE}/beneficiaries/${beneficiaryId}/documents/${documentId}/download`;
 
 
-        window.open(
-            url,
-            "_blank",
-            "noopener,noreferrer"
-        );
+        try {
+            await downloadProtectedFile(url, {
+                sessionType: "officer",
+                fallbackFileName: `document-${documentId}`,
+                openInNewTab: true
+            });
+        } catch (err) {
+            setError(
+                err.message ||
+                "Unable to view document."
+            );
+        }
     };
 
 
@@ -875,8 +899,10 @@ export default function DisbursementStagePanel({ application }) {
 
         try {
 
-            const response = await fetch(
-                `${DOCUMENT_API_BASE}/beneficiaries/${beneficiaryId}/documents/${doc.id}/download`
+            const response = await authFetch(
+                `${DOCUMENT_API_BASE}/beneficiaries/${beneficiaryId}/documents/${doc.id}/download`,
+                {},
+                "officer"
             );
 
 
@@ -2328,18 +2354,46 @@ export default function DisbursementStagePanel({ application }) {
 
                                             {stage.status === "VERIFIED" && (
 
-                                                <button
-                                                    type="button"
-                                                    className="stage-release-button"
-                                                    onClick={() =>
-                                                        handleRelease(
-                                                            stage.id
-                                                        )
-                                                    }
-                                                    disabled={saving}
-                                                >
-                                                    Release Payment
-                                                </button>
+                                                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px" }}>
+                                                    {stage.treasuryStatus === "FAILED" && (
+                                                        <div
+                                                            style={{
+                                                                padding: "8px 12px",
+                                                                borderRadius: "6px",
+                                                                background: "#fef2f2",
+                                                                border: "1px solid #fecaca",
+                                                                color: "#991b1b",
+                                                                fontSize: "12px",
+                                                                textAlign: "right"
+                                                            }}
+                                                        >
+                                                            <strong>[MOCK] Payment FAILED</strong>
+                                                            {stage.treasuryReferenceNo && (
+                                                                <div style={{ fontFamily: "monospace" }}>
+                                                                    Ref: {stage.treasuryReferenceNo}
+                                                                </div>
+                                                            )}
+                                                            <div>
+                                                                SIMULATED — NO REAL FUNDS TRANSFERRED
+                                                            </div>
+                                                        </div>
+                                                    )}
+
+                                                    <button
+                                                        type="button"
+                                                        className="stage-release-button"
+                                                        onClick={() =>
+                                                            handleRelease(
+                                                                stage.id
+                                                            )
+                                                        }
+                                                        disabled={saving}
+                                                    >
+                                                        {stage.treasuryStatus === "FAILED"
+                                                            ? "Retry Release Payment"
+                                                            : "Release Payment"}
+                                                    </button>
+                                                </div>
 
                                             )}
 
@@ -2350,9 +2404,40 @@ export default function DisbursementStagePanel({ application }) {
 
                                             {stage.status === "RELEASED" && (
 
-                                                <span className="stage-released-label">
-                                                    ✓ Payment Released
-                                                </span>
+                                                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "6px" }}>
+                                                    <span className="stage-released-label">
+                                                        {stage.treasuryMode === "MOCK"
+                                                            ? "✓ Payment Released [MOCK]"
+                                                            : "✓ Payment Released"}
+                                                    </span>
+
+                                                    {(stage.treasuryMode === "MOCK" || stage.treasuryReferenceNo) && (
+                                                        <div
+                                                            style={{
+                                                                padding: "6px 10px",
+                                                                borderRadius: "6px",
+                                                                background: "#fffbeb",
+                                                                border: "1px solid #fde68a",
+                                                                color: "#92400e",
+                                                                fontSize: "12px",
+                                                                textAlign: "right"
+                                                            }}
+                                                        >
+                                                            {stage.treasuryMode === "MOCK" && (
+                                                                <strong style={{ marginRight: "6px" }}>[MOCK]</strong>
+                                                            )}
+                                                            <span>Status: {stage.treasuryStatus || "MOCK_CONFIRMED"}</span>
+                                                            {stage.treasuryReferenceNo && (
+                                                                <div style={{ fontFamily: "monospace" }}>
+                                                                    Ref: {stage.treasuryReferenceNo}
+                                                                </div>
+                                                            )}
+                                                            <div>
+                                                                SIMULATED — NO REAL FUNDS TRANSFERRED
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
 
                                             )}
 

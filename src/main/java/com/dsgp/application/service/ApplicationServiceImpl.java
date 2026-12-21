@@ -6,17 +6,26 @@ import com.dsgp.application.exception.ApplicationException;
 import com.dsgp.beneficiary.entity.Beneficiary;
 import com.dsgp.beneficiary.entity.Scheme;
 import com.dsgp.application.entity.SchemeApplication;
+import com.dsgp.application.util.TrackingReferenceGenerator;
 import com.dsgp.beneficiary.exception.BeneficiaryNotFoundException;
 import com.dsgp.beneficiary.repository.BeneficiaryRepository;
 import com.dsgp.beneficiary.repository.SchemeApplicationRepository;
 import com.dsgp.beneficiary.repository.SchemeRepository;
+import com.dsgp.eligibility.dto.EligibilityCheckRequest;
+import com.dsgp.eligibility.dto.EligibilityResultResponse;
 import com.dsgp.eligibility.entity.EligibilityResult;
 import com.dsgp.eligibility.entity.EligibilityStatus;
 import com.dsgp.eligibility.repository.EligibilityResultRepository;
+import com.dsgp.eligibility.service.EligibilityService;
+import com.dsgp.notification.entity.NotificationType;
+import com.dsgp.notification.event.WorkflowNotificationEvent;
 import com.dsgp.scheme.exception.SchemeNotFoundException;
+import com.dsgp.verification.service.VerificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
@@ -46,7 +55,12 @@ public class ApplicationServiceImpl implements ApplicationService {
     private final BeneficiaryRepository        beneficiaryRepository;
     private final SchemeRepository              schemeRepository;
     private final EligibilityResultRepository   eligibilityResultRepository;
+    private final EligibilityService            eligibilityService;
     private final SchemeApplicationRepository   applicationRepository;
+    private final VerificationService          verificationService;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     /**
      * Number of days a beneficiary must wait before reapplying to the same
@@ -98,8 +112,8 @@ public class ApplicationServiceImpl implements ApplicationService {
         if (maxGrant == null) {
             throw new ApplicationException(
                     "Scheme '" + scheme.getSchemeName()
-                    + "' does not have a maximum grant amount configured. "
-                    + "Please contact the administrator.");
+                            + "' does not have a maximum grant amount configured. "
+                            + "Please contact the administrator.");
         }
         if (requestedAmount.compareTo(maxGrant) > 0) {
             throw new ApplicationException(
@@ -108,21 +122,30 @@ public class ApplicationServiceImpl implements ApplicationService {
                             + " for scheme '" + scheme.getSchemeName() + "'.");
         }
 
-        // ── Rule 3 & 4: Eligibility must have been checked and must be ELIGIBLE ─
-        EligibilityResult eligibilityResult = eligibilityResultRepository
-                .findByBeneficiaryIdAndSchemeId(beneficiaryId, schemeId)
-                .orElseThrow(() -> new ApplicationException(
-                        "Eligibility has not been checked for beneficiary ID " + beneficiaryId
-                        + " and scheme '" + scheme.getSchemeName()
-                        + "'. Please run POST /api/v1/eligibility/check first."));
+        // ── Rule 3 & 4: Re-evaluate current eligibility (prevent stale ELIGIBLE) ─
+        EligibilityCheckRequest eligibilityRequest = new EligibilityCheckRequest();
+        eligibilityRequest.setBeneficiaryId(beneficiaryId);
+        eligibilityRequest.setSchemeId(schemeId);
 
-        if (eligibilityResult.getEligibilityStatus() == EligibilityStatus.INELIGIBLE) {
-            log.warn("Application blocked — beneficiary {} is INELIGIBLE for scheme {} (score={})",
-                    beneficiaryId, schemeId, eligibilityResult.getTotalScore());
+        EligibilityResultResponse currentEligibility =
+                eligibilityService.checkEligibility(eligibilityRequest);
+
+        if (currentEligibility == null
+                || currentEligibility.getEligibilityStatus() == null) {
+            log.warn("Application blocked — missing or unexpected eligibility result for beneficiary {} and scheme {}",
+                    beneficiaryId, schemeId);
             throw new ApplicationException(
-                    "Beneficiary is not eligible for scheme '" + scheme.getSchemeName()
-                    + "'. Eligibility score: " + eligibilityResult.getTotalScore()
-                    + "/100 (minimum required: 60).");
+                    "Eligibility could not be verified for scheme '" + scheme.getSchemeName()
+                            + "'. Please re-check your eligibility and try again.");
+        }
+
+        if (currentEligibility.getEligibilityStatus() != EligibilityStatus.ELIGIBLE) {
+            log.warn("Application blocked — beneficiary {} is not currently ELIGIBLE for scheme {} (status={}, score={})",
+                    beneficiaryId, schemeId, currentEligibility.getEligibilityStatus(), currentEligibility.getTotalScore());
+            throw new ApplicationException(
+                    "Beneficiary is not currently eligible for scheme '" + scheme.getSchemeName()
+                            + "'. Eligibility score: " + currentEligibility.getTotalScore()
+                            + "/100 (minimum required: 60).");
         }
 
         // ── Rule 5: No duplicate active application; cooling period for REJECTED ─
@@ -138,7 +161,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                         beneficiaryId, schemeId, existing.getApplicationStatus());
                 throw new ApplicationException(
                         "An application for scheme '" + scheme.getSchemeName()
-                        + "' already exists for this beneficiary.");
+                                + "' already exists for this beneficiary.");
             }
 
             // Previous application was REJECTED — apply cooling period.
@@ -153,7 +176,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                             beneficiaryId, schemeId, reapplyDateStr);
                     throw new ApplicationException(
                             "Your previous application for scheme '" + scheme.getSchemeName()
-                            + "' was rejected. You may reapply after " + reapplyDateStr + ".");
+                                    + "' was rejected. You may reapply after " + reapplyDateStr + ".");
                 }
 
                 log.info(
@@ -169,12 +192,27 @@ public class ApplicationServiceImpl implements ApplicationService {
             existing.setRequestedAmount(requestedAmount);
             existing.setRejectedAt(null);
             existing.setSanctionedAmount(null);
+            if (existing.getTrackingReference() == null || existing.getTrackingReference().isBlank()) {
+                existing.setTrackingReference(generateUniqueTrackingReference());
+            }
             SchemeApplication saved = applicationRepository.save(existing);
 
             log.info("Application resubmitted: id={}, beneficiaryId={}, schemeId={}, status={}",
                     saved.getId(), beneficiaryId, schemeId, saved.getApplicationStatus());
 
-            return mapToResponse(saved, eligibilityResult.getTotalScore());
+            // Automatically route scores > 80 directly to District review.
+            verificationService.routeAfterSubmission(saved.getId());
+
+            publishNotification(
+                    beneficiaryId,
+                    saved.getId(),
+                    NotificationType.APPLICATION_UPDATE,
+                    "Application Resubmitted",
+                    "Your application for '" + scheme.getSchemeName()
+                            + "' has been resubmitted for review."
+            );
+
+            return mapToResponse(saved, currentEligibility.getTotalScore());
         }
 
         // ── Rule 6: Persist with PENDING status (first-time application) ──────
@@ -183,6 +221,7 @@ public class ApplicationServiceImpl implements ApplicationService {
                 .scheme(scheme)
                 .applicationStatus("PENDING")
                 .requestedAmount(requestedAmount)
+                .trackingReference(generateUniqueTrackingReference())
                 .build();
         // applicationDate is set by @PrePersist on SchemeApplication
 
@@ -191,7 +230,54 @@ public class ApplicationServiceImpl implements ApplicationService {
         log.info("Application submitted: id={}, beneficiaryId={}, schemeId={}, status={}",
                 saved.getId(), beneficiaryId, schemeId, saved.getApplicationStatus());
 
-        return mapToResponse(saved, eligibilityResult.getTotalScore());
+        // Scores > 80 skip Field review and enter the District Officer queue.
+        verificationService.routeAfterSubmission(saved.getId());
+
+        publishNotification(
+                beneficiaryId,
+                saved.getId(),
+                NotificationType.APPLICATION_UPDATE,
+                "Application Submitted",
+                "Your application for '" + scheme.getSchemeName()
+                        + "' has been submitted successfully."
+        );
+
+        return mapToResponse(saved, currentEligibility.getTotalScore());
+    }
+
+    private void publishNotification(
+            Integer beneficiaryId,
+            Long applicationId,
+            NotificationType type,
+            String title,
+            String message) {
+        if (eventPublisher == null || beneficiaryId == null) {
+            return;
+        }
+        eventPublisher.publishEvent(new WorkflowNotificationEvent(
+                beneficiaryId,
+                applicationId,
+                null,
+                type,
+                title,
+                message
+        ));
+    }
+
+    // ── Tracking reference generation ─────────────────────────────────────────
+
+    private static final int MAX_TRACKING_REF_ATTEMPTS = 5;
+
+    private String generateUniqueTrackingReference() {
+        for (int attempt = 1; attempt <= MAX_TRACKING_REF_ATTEMPTS; attempt++) {
+            String candidate = TrackingReferenceGenerator.generate();
+            if (!applicationRepository.existsByTrackingReference(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException(
+                "Unable to generate a unique tracking reference after "
+                        + MAX_TRACKING_REF_ATTEMPTS + " attempts.");
     }
 
     // ── Mapping ───────────────────────────────────────────────────────────────
@@ -199,6 +285,7 @@ public class ApplicationServiceImpl implements ApplicationService {
     private ApplicationResponse mapToResponse(SchemeApplication app, int eligibilityScore) {
         return ApplicationResponse.builder()
                 .applicationId(app.getId())
+                .trackingReference(app.getTrackingReference())
                 .beneficiaryId(app.getBeneficiary().getId())
                 .beneficiaryName(app.getBeneficiary().getFullName())
                 .schemeId(app.getScheme().getId())

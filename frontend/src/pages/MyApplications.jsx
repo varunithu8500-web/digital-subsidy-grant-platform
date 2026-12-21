@@ -1,8 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
+import { API_BASE_URL as API_BASE, authFetch, downloadProtectedFile } from '../services/api';
 import '../App.css';
-
-const API_BASE = 'http://localhost:8080/api/v1';
 
 function MyApplications() {
 
@@ -32,6 +31,33 @@ function MyApplications() {
     // Stores upload errors.
     const [uploadErrors, setUploadErrors] = useState({});
 
+    // Tracks which application's tracking reference was most recently copied.
+    const [copiedReference, setCopiedReference] = useState('');
+
+    const handleCopyReference = async (reference) => {
+        if (!reference) {
+            return;
+        }
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(reference);
+            } else {
+                const temp = document.createElement('textarea');
+                temp.value = reference;
+                document.body.appendChild(temp);
+                temp.select();
+                document.execCommand('copy');
+                temp.remove();
+            }
+            setCopiedReference(reference);
+            setTimeout(() => {
+                setCopiedReference((prev) => (prev === reference ? '' : prev));
+            }, 2000);
+        } catch (err) {
+            console.error('Copy tracking reference failed:', err);
+        }
+    };
+
 
     // ═══════════════════════════════════════════════════════════════════════
     // LOAD APPLICATIONS
@@ -39,8 +65,8 @@ function MyApplications() {
 
     useEffect(() => {
 
-        const beneficiaryId = localStorage.getItem('beneficiaryId');
-        const isLoggedIn = localStorage.getItem('isLoggedIn');
+        const beneficiaryId = sessionStorage.getItem('beneficiaryId');
+        const isLoggedIn = sessionStorage.getItem('isLoggedIn');
 
         if (!beneficiaryId || isLoggedIn !== 'true') {
             navigate('/login');
@@ -51,8 +77,10 @@ function MyApplications() {
 
             try {
 
-                const response = await fetch(
-                    `${API_BASE}/applications/beneficiary/${beneficiaryId}`
+                const response = await authFetch(
+                    `${API_BASE}/applications/beneficiary/${beneficiaryId}`,
+                    {},
+                    'beneficiary'
                 );
 
                 if (!response.ok) {
@@ -93,7 +121,7 @@ function MyApplications() {
         const loadDisbursementStages = async () => {
 
             const beneficiaryId =
-                localStorage.getItem('beneficiaryId');
+                sessionStorage.getItem('beneficiaryId');
 
             if (!beneficiaryId) {
                 return;
@@ -110,8 +138,10 @@ function MyApplications() {
                     // 1. Get disbursement plan
                     // -------------------------------------------------------
 
-                    const planResponse = await fetch(
-                        `${API_BASE}/api/disbursements/application/${application.applicationId}/plan`
+                    const planResponse = await authFetch(
+                        `${API_BASE}/disbursements/application/${application.applicationId}/plan`,
+                        {},
+                        'beneficiary'
                     );
 
                     if (!planResponse.ok) {
@@ -131,8 +161,10 @@ function MyApplications() {
                     // 2. Get stages belonging to this plan
                     // -------------------------------------------------------
 
-                    const stagesResponse = await fetch(
-                        `${API_BASE}/api/disbursements/${plan.id}/stages`
+                    const stagesResponse = await authFetch(
+                        `${API_BASE}/disbursements/${plan.id}/stages`,
+                        {},
+                        'beneficiary'
                     );
 
                     if (!stagesResponse.ok) {
@@ -201,8 +233,10 @@ function MyApplications() {
                         // Load documents already uploaded for this stage.
                         // ---------------------------------------------------
 
-                        const documentsResponse = await fetch(
-                            `${API_BASE}/beneficiaries/${beneficiaryId}/documents/application/${application.applicationId}/stage/${currentUploadStage}`
+                        const documentsResponse = await authFetch(
+                            `${API_BASE}/beneficiaries/${beneficiaryId}/documents/application/${application.applicationId}/stage/${currentUploadStage}`,
+                            {},
+                            'beneficiary'
                         );
 
                         if (documentsResponse.ok) {
@@ -424,7 +458,7 @@ function MyApplications() {
     ) => {
 
         const beneficiaryId =
-            localStorage.getItem('beneficiaryId');
+            sessionStorage.getItem('beneficiaryId');
 
         const key =
             `${applicationId}_${documentType}`;
@@ -500,12 +534,13 @@ function MyApplications() {
             );
 
 
-            const response = await fetch(
+            const response = await authFetch(
                 `${API_BASE}/beneficiaries/${beneficiaryId}/documents`,
                 {
                     method: 'POST',
                     body: formData
-                }
+                },
+                'beneficiary'
             );
 
 
@@ -622,21 +657,30 @@ function MyApplications() {
     // DOWNLOAD DOCUMENT
     // ═══════════════════════════════════════════════════════════════════════
 
-    const handleDownload = (
+    const handleDownload = async (
         documentId
     ) => {
 
         const beneficiaryId =
-            localStorage.getItem('beneficiaryId');
+            sessionStorage.getItem('beneficiaryId');
 
         if (!beneficiaryId || !documentId) {
             return;
         }
 
-        window.open(
-            `${API_BASE}/beneficiaries/${beneficiaryId}/documents/${documentId}/download`,
-            '_blank'
-        );
+        try {
+            await downloadProtectedFile(
+                `${API_BASE}/beneficiaries/${beneficiaryId}/documents/${documentId}/download`,
+                {
+                    sessionType: 'beneficiary',
+                    fallbackFileName: `document-${documentId}`,
+                    openInNewTab: true
+                }
+            );
+        } catch (err) {
+            console.error('Document download error:', err);
+            setError(err.message || 'Unable to download document.');
+        }
     };
 
 
@@ -1380,6 +1424,44 @@ function MyApplications() {
                                                     application.applicationId
                                                 }
                                             </p>
+
+                                            {application.trackingReference && (
+                                                <div
+                                                    style={{
+                                                        marginTop: '6px',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        gap: '8px',
+                                                        flexWrap: 'wrap'
+                                                    }}
+                                                >
+                                                    <span
+                                                        style={{
+                                                            color: '#475569',
+                                                            fontSize: '13px',
+                                                            fontFamily: 'monospace'
+                                                        }}
+                                                    >
+                                                        Tracking Ref: {application.trackingReference}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleCopyReference(application.trackingReference)}
+                                                        style={{
+                                                            padding: '3px 9px',
+                                                            fontSize: '12px',
+                                                            fontWeight: '600',
+                                                            color: copiedReference === application.trackingReference ? '#166534' : '#1d4ed8',
+                                                            background: copiedReference === application.trackingReference ? '#dcfce7' : '#eff6ff',
+                                                            border: copiedReference === application.trackingReference ? '1px solid #86efac' : '1px solid #bfdbfe',
+                                                            borderRadius: '5px',
+                                                            cursor: 'pointer'
+                                                        }}
+                                                    >
+                                                        {copiedReference === application.trackingReference ? 'Copied!' : 'Copy'}
+                                                    </button>
+                                                </div>
+                                            )}
 
                                         </div>
 

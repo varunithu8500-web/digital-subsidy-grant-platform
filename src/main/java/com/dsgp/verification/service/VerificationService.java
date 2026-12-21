@@ -1,5 +1,6 @@
 package com.dsgp.verification.service;
 
+import com.dsgp.verification.dto.PublicTrackingResponse;
 import com.dsgp.verification.dto.VerificationActionRequest;
 import com.dsgp.verification.dto.VerificationCriterionResponse;
 import com.dsgp.verification.dto.VerificationCriterionUpdateRequest;
@@ -7,6 +8,7 @@ import com.dsgp.verification.dto.VerificationStatusResponse;
 import com.dsgp.verification.entity.VerificationStage;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Service interface for the multi-level verification workflow.
@@ -14,28 +16,21 @@ import java.util.List;
  * <h3>State machine</h3>
  *
  * <pre>
- * PENDING
- *     ↓
- * UNDER_REVIEW
- *     ↓
- * ESCALATED
- *     ↓
- * DISTRICT_APPROVED
- *     ↓
- * APPROVED
+ * Standard path (eligibility score &lt;= 80):
+ *   PENDING → UNDER_REVIEW (Field) → ESCALATED (District)
+ *           → DISTRICT_APPROVED (Finance) → APPROVED
+ *
+ * High-score path (eligibility score &gt; 80, routed on submission):
+ *   PENDING → DISTRICT_REVIEW (District, Field skipped)
+ *           → DISTRICT_APPROVED (Finance) → APPROVED
  *
  * Other possible transitions:
- *
- * UNDER_REVIEW → REJECTED
- * UNDER_REVIEW → CORRECTION_REQUIRED
- * CORRECTION_REQUIRED → UNDER_REVIEW
- * ESCALATED → REJECTED
- * DISTRICT_APPROVED → REJECTED
+ *   UNDER_REVIEW → REJECTED
+ *   UNDER_REVIEW → CORRECTION_REQUIRED
+ *   CORRECTION_REQUIRED → UNDER_REVIEW
+ *   ESCALATED / DISTRICT_REVIEW → REJECTED
+ *   DISTRICT_APPROVED → REJECTED
  * </pre>
- *
- * <p>Field approval is no longer a direct approval action.
- * The Field Officer must verify all Field criteria first and then
- * complete Field verification.</p>
  *
  * <p>District and Finance verification are separate stages and are
  * restricted to their respective officer roles.</p>
@@ -47,12 +42,9 @@ public interface VerificationService {
     // ─────────────────────────────────────────────────────────────────────
 
     /**
-     * Starts Field verification for a PENDING application.
-     *
-     * <p>PENDING → UNDER_REVIEW</p>
-     *
-     * <p>This also creates the Field verification criteria for the
-     * application if they do not already exist.</p>
+     * Starts verification for a PENDING application. The persisted
+     * eligibility score decides the route: score &gt; 80 → DISTRICT_REVIEW,
+     * otherwise → UNDER_REVIEW (Field Officer required).
      *
      * @param applicationId application primary key
      * @param request officer identifier and optional remarks
@@ -61,6 +53,19 @@ public interface VerificationService {
     VerificationStatusResponse startVerification(
             Long applicationId,
             VerificationActionRequest request
+    );
+
+    /**
+     * Automatically routes a just-submitted application by its persisted
+     * eligibility score. Scores &gt; 80 enter DISTRICT_REVIEW; scores
+     * &lt;= 80 remain PENDING for the Field Officer workflow. A no-op for
+     * applications that are no longer PENDING.
+     *
+     * @param applicationId application primary key
+     * @return current verification status after routing
+     */
+    VerificationStatusResponse routeAfterSubmission(
+            Long applicationId
     );
 
     /**
@@ -73,19 +78,22 @@ public interface VerificationService {
             Long applicationId
     );
 
+    /**
+     * Retrieves a non-PII public tracking summary for the given opaque
+     * tracking reference, or {@link Optional#empty()} if no matching
+     * application exists.
+     */
+    Optional<PublicTrackingResponse> getPublicTrackingStatus(
+            String trackingReference
+    );
+
     // ─────────────────────────────────────────────────────────────────────
     // Field Officer actions
     // ─────────────────────────────────────────────────────────────────────
 
     /**
-     * Legacy Field Officer approval endpoint.
-     *
-     * <p>Direct Field approval is no longer allowed.
-     * Field verification must be completed through the criteria checklist.</p>
-     *
-     * @param applicationId application primary key
-     * @param request officer identifier and remarks
-     * @return verification status
+     * Field Officer approval after all Field criteria are verified.
+     * <p>UNDER_REVIEW → ESCALATED</p>
      */
     VerificationStatusResponse approveAtField(
             Long applicationId,
@@ -93,13 +101,8 @@ public interface VerificationService {
     );
 
     /**
-     * Field Officer rejects the application.
-     *
+     * Field Officer rejects the application (remarks mandatory).
      * <p>UNDER_REVIEW → REJECTED</p>
-     *
-     * @param applicationId application primary key
-     * @param request officer identifier and mandatory rejection remarks
-     * @return updated verification status
      */
     VerificationStatusResponse rejectAtField(
             Long applicationId,
@@ -108,14 +111,7 @@ public interface VerificationService {
 
     /**
      * Legacy Field escalation endpoint.
-     *
-     * <p>Direct escalation is no longer allowed.
-     * The application is automatically routed to the District Officer
-     * after all Field criteria have been verified.</p>
-     *
-     * @param applicationId application primary key
-     * @param request officer identifier and remarks
-     * @return verification status
+     * <p>UNDER_REVIEW → ESCALATED</p>
      */
     VerificationStatusResponse escalateAtField(
             Long applicationId,
@@ -123,13 +119,8 @@ public interface VerificationService {
     );
 
     /**
-     * Field Officer requests correction from the beneficiary.
-     *
+     * Field Officer requests correction from the beneficiary (remarks mandatory).
      * <p>UNDER_REVIEW → CORRECTION_REQUIRED</p>
-     *
-     * @param applicationId application primary key
-     * @param request officer identifier and mandatory correction remarks
-     * @return updated verification status
      */
     VerificationStatusResponse requestCorrection(
             Long applicationId,
@@ -138,12 +129,7 @@ public interface VerificationService {
 
     /**
      * Beneficiary resubmits an application after making corrections.
-     *
      * <p>CORRECTION_REQUIRED → UNDER_REVIEW</p>
-     *
-     * @param applicationId application primary key
-     * @param request beneficiary identifier and optional remarks
-     * @return updated verification status
      */
     VerificationStatusResponse resubmitByBeneficiary(
             Long applicationId,
@@ -152,14 +138,7 @@ public interface VerificationService {
 
     /**
      * Completes Field verification after all Field criteria are verified.
-     *
-     * <p>UNDER_REVIEW → ESCALATED</p>
-     *
-     * <p>ESCALATED represents the District Officer queue.</p>
-     *
-     * @param applicationId application primary key
-     * @param performedBy Field Officer username
-     * @param remarks optional completion remarks
+     * <p>UNDER_REVIEW → ESCALATED (District Officer queue)</p>
      */
     void completeFieldVerification(
             Long applicationId,
@@ -173,16 +152,6 @@ public interface VerificationService {
 
     /**
      * Retrieves verification criteria for an application and stage.
-     *
-     * <p>Example:</p>
-     *
-     * <pre>
-     * GET /verification/applications/1/criteria?stage=FIELD
-     * </pre>
-     *
-     * @param applicationId application primary key
-     * @param stage verification stage
-     * @return criteria belonging to that stage
      */
     List<VerificationCriterionResponse> getCriteria(
             Long applicationId,
@@ -190,15 +159,8 @@ public interface VerificationService {
     );
 
     /**
-     * Updates the status of a verification criterion.
-     *
-     * <p>The backend verifies that the officer's role matches the
-     * criterion's stage.</p>
-     *
-     * @param applicationId application primary key
-     * @param criterionId criterion primary key
-     * @param request criterion status, officer and remarks
-     * @return updated criterion
+     * Updates the status of a verification criterion. The officer's role
+     * must match the criterion's stage.
      */
     VerificationCriterionResponse updateCriterion(
             Long applicationId,
@@ -211,14 +173,8 @@ public interface VerificationService {
     // ─────────────────────────────────────────────────────────────────────
 
     /**
-     * District Officer approves the application after completing
-     * District verification criteria.
-     *
-     * <p>ESCALATED → DISTRICT_APPROVED</p>
-     *
-     * @param applicationId application primary key
-     * @param request District Officer identifier and remarks
-     * @return updated verification status
+     * District Officer approves after all District criteria are verified.
+     * <p>ESCALATED / DISTRICT_REVIEW → DISTRICT_APPROVED</p>
      */
     VerificationStatusResponse approveAtDistrict(
             Long applicationId,
@@ -226,13 +182,8 @@ public interface VerificationService {
     );
 
     /**
-     * District Officer rejects the application.
-     *
-     * <p>ESCALATED → REJECTED</p>
-     *
-     * @param applicationId application primary key
-     * @param request District Officer identifier and mandatory remarks
-     * @return updated verification status
+     * District Officer rejects the application (remarks mandatory).
+     * <p>ESCALATED / DISTRICT_REVIEW → REJECTED</p>
      */
     VerificationStatusResponse rejectAtDistrict(
             Long applicationId,
@@ -244,16 +195,8 @@ public interface VerificationService {
     // ─────────────────────────────────────────────────────────────────────
 
     /**
-     * Finance Approver gives final approval.
-     *
+     * Finance Approver gives final approval. District approval is mandatory.
      * <p>DISTRICT_APPROVED → APPROVED</p>
-     *
-     * <p>Finance cannot approve directly after Field verification.
-     * District approval is mandatory.</p>
-     *
-     * @param applicationId application primary key
-     * @param request Finance Officer identifier and remarks
-     * @return final verification status
      */
     VerificationStatusResponse approveAtFinance(
             Long applicationId,
@@ -261,13 +204,8 @@ public interface VerificationService {
     );
 
     /**
-     * Finance Approver rejects the application.
-     *
+     * Finance Approver rejects the application (remarks mandatory).
      * <p>DISTRICT_APPROVED → REJECTED</p>
-     *
-     * @param applicationId application primary key
-     * @param request Finance Officer identifier and mandatory remarks
-     * @return updated verification status
      */
     VerificationStatusResponse rejectAtFinance(
             Long applicationId,

@@ -3,12 +3,14 @@ package com.dsgp.authentication.service;
 import com.dsgp.authentication.dto.OtpVerifyResponse;
 import com.dsgp.authentication.entity.Officer;
 import com.dsgp.authentication.repository.OfficerRepository;
+import com.dsgp.authentication.security.JwtService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,6 +49,8 @@ public class OfficerOtpServiceImpl implements OfficerOtpService {
 
     private final OfficerRepository officerRepository;
     private final JavaMailSender mailSender;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
 
     /** Sender address — shared with beneficiary OTP config. */
     @Value("${app.otp.from-address:no-reply@dsgp.gov.in}")
@@ -63,6 +67,10 @@ public class OfficerOtpServiceImpl implements OfficerOtpService {
      */
     @Value("${app.officer-otp.resend-cooldown-seconds:60}")
     private int resendCooldownSeconds;
+
+    /** Maximum consecutive failed verification attempts before OTP invalidation. */
+    @Value("${app.officer-otp.max-attempts:5}")
+    private int maxOtpAttempts = 5;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
@@ -81,7 +89,7 @@ public class OfficerOtpServiceImpl implements OfficerOtpService {
     @Transactional
     public void sendOtp(Long officerId) {
 
-        Officer officer = findOfficerOrThrow(officerId);
+        Officer officer = findOfficerForUpdateOrThrow(officerId);
 
         if (officer.getEmail() == null || officer.getEmail().isBlank()) {
             throw new IllegalStateException(
@@ -92,8 +100,9 @@ public class OfficerOtpServiceImpl implements OfficerOtpService {
 
         String otp = generateOtp();
 
-        officer.setOtpCode(otp);
+        officer.setOtpCode(passwordEncoder.encode(otp));
         officer.setOtpExpiresAt(LocalDateTime.now().plusMinutes(otpExpiryMinutes));
+        officer.setOtpFailedAttempts(0);
 
         officerRepository.save(officer);
 
@@ -113,30 +122,36 @@ public class OfficerOtpServiceImpl implements OfficerOtpService {
      *
      * <p>Verification logic:
      * <ul>
-     *   <li>No OTP on record — not expected during login flow.</li>
-     *   <li>OTP expired — reject with expiry message.</li>
-     *   <li>OTP mismatch — reject with invalid-code message.</li>
-     *   <li>OTP matches and not expired — clear OTP fields (single-use).</li>
+     *   <li>No OTP on record — reject without side effects.</li>
+     *   <li>OTP expired — clear expired OTP and reject with expiry message.</li>
+     *   <li>Max failed attempts reached — invalidate OTP and require fresh login.</li>
+     *   <li>OTP mismatch — increment failure counter (invalidate on threshold).</li>
+     *   <li>OTP matches — clear OTP fields and return full officer session details.</li>
      * </ul>
      */
     @Override
     @Transactional
     public OtpVerifyResponse verifyOtp(Long officerId, String otp) {
 
-        Officer officer = officerRepository.findById(officerId).orElse(null);
+        Officer officer = officerRepository.findByIdForUpdate(officerId).orElse(null);
 
         if (officer == null || !officer.isActive()) {
             return new OtpVerifyResponse(false, "Officer account not found or inactive.");
         }
 
-        if (officer.getOtpCode() == null) {
+        if (officer.getOtpCode() == null || officer.getOtpExpiresAt() == null) {
             return new OtpVerifyResponse(
                     false,
-                    "No verification code found. Please request a new OTP."
+                    "No verification code found. Please log in again."
             );
         }
 
         if (LocalDateTime.now().isAfter(officer.getOtpExpiresAt())) {
+            officer.setOtpCode(null);
+            officer.setOtpExpiresAt(null);
+            officer.setOtpFailedAttempts(0);
+            officerRepository.save(officer);
+
             log.warn(
                     "Expired OTP submitted for officer id={} email={}",
                     officerId,
@@ -144,27 +159,56 @@ public class OfficerOtpServiceImpl implements OfficerOtpService {
             );
             return new OtpVerifyResponse(
                     false,
-                    "The verification code has expired. Please request a new one."
+                    "The verification code has expired. Please log in again."
             );
         }
 
-        if (!officer.getOtpCode().equals(otp)) {
+        if (officer.getOtpFailedAttempts() >= maxOtpAttempts) {
+            officer.setOtpCode(null);
+            officer.setOtpExpiresAt(null);
+            officerRepository.save(officer);
+            return new OtpVerifyResponse(
+                    false,
+                    "Maximum verification attempts exceeded. Please log in again."
+            );
+        }
+
+        if (!matchesOtp(otp, officer.getOtpCode())) {
+            int attempts = officer.getOtpFailedAttempts() + 1;
+            officer.setOtpFailedAttempts(attempts);
+
+            if (attempts >= maxOtpAttempts) {
+                officer.setOtpCode(null);
+                officer.setOtpExpiresAt(null);
+                officerRepository.save(officer);
+
+                log.warn(
+                        "Officer OTP invalidated after {} failed attempts for id={} email={}",
+                        attempts,
+                        officerId,
+                        maskEmail(officer.getEmail())
+                );
+                return new OtpVerifyResponse(
+                        false,
+                        "Maximum verification attempts exceeded. Please log in again."
+                );
+            }
+
+            officerRepository.save(officer);
             log.warn(
-                    "Incorrect OTP submitted for officer id={} email={}",
+                    "Incorrect OTP submitted for officer id={} email={} (attempt {}/{})",
                     officerId,
-                    maskEmail(officer.getEmail())
+                    maskEmail(officer.getEmail()),
+                    attempts,
+                    maxOtpAttempts
             );
             return new OtpVerifyResponse(false, "Invalid verification code. Please try again.");
         }
 
         // -- Success --------------------------------------------------------------
-// Clear the single-use OTP and record when the officer successfully
-// completed OTP authentication.
-//
-// AuthServiceImpl uses this timestamp to allow the officer to log in
-// without another OTP for the next 24 hours.
         officer.setOtpCode(null);
         officer.setOtpExpiresAt(null);
+        officer.setOtpFailedAttempts(0);
         officer.setLastOtpVerifiedAt(LocalDateTime.now());
 
         officerRepository.save(officer);
@@ -174,25 +218,31 @@ public class OfficerOtpServiceImpl implements OfficerOtpService {
                 maskEmail(officer.getEmail())
         );
 
-        return new OtpVerifyResponse(true, "OTP verified. Login successful.");
+        return new OtpVerifyResponse(
+                true,
+                "OTP verified. Login successful.",
+                officer.getId(),
+                officer.getUsername(),
+                officer.getFullName(),
+                officer.getRole(),
+                officer.getDistrict(),
+                jwtService.generateOfficerToken(officer),
+                "Bearer",
+                jwtService.getExpirationSeconds()
+        );
     }
 
     /**
      * {@inheritDoc}
      *
-     * <p>Resend is blocked if the cooldown window (default 60 s) has not yet
-     * elapsed since the last OTP was issued.  The issue time is derived from
-     * {@code otpExpiresAt - otpExpiryMinutes}.  When no OTP exists yet the
-     * cooldown is not applied.
-     *
-     * <p>On success: a fresh OTP overwrites the previous one (invalidating it)
-     * and is dispatched via SMTP.
+     * <p>Resend requires an active, unexpired OTP challenge initiated by password
+     * authentication and enforces the cooldown window.
      */
     @Override
     @Transactional
     public OtpVerifyResponse resendOtp(Long officerId) {
 
-        Officer officer = officerRepository.findById(officerId).orElse(null);
+        Officer officer = officerRepository.findByIdForUpdate(officerId).orElse(null);
 
         if (officer == null || !officer.isActive()) {
             return new OtpVerifyResponse(false, "Officer account not found or inactive.");
@@ -205,41 +255,59 @@ public class OfficerOtpServiceImpl implements OfficerOtpService {
             );
         }
 
+        // Enforce active password-authenticated login initiation
+        if (officer.getOtpCode() == null || officer.getOtpExpiresAt() == null) {
+            return new OtpVerifyResponse(
+                    false,
+                    "No active verification session. Please log in with your password first."
+            );
+        }
+
+        // Expired challenges require fresh password authentication
+        if (LocalDateTime.now().isAfter(officer.getOtpExpiresAt())) {
+            officer.setOtpCode(null);
+            officer.setOtpExpiresAt(null);
+            officer.setOtpFailedAttempts(0);
+            officerRepository.save(officer);
+
+            return new OtpVerifyResponse(
+                    false,
+                    "The verification code has expired. Please log in again."
+            );
+        }
+
         // -- Cooldown check ---------------------------------------------------
-        // If a previous OTP exists, derive when it was issued and compare to now.
-        if (officer.getOtpExpiresAt() != null) {
+        LocalDateTime issuedAt = officer.getOtpExpiresAt()
+                .minusMinutes(otpExpiryMinutes);
 
-            LocalDateTime issuedAt = officer.getOtpExpiresAt()
-                    .minusMinutes(otpExpiryMinutes);
+        LocalDateTime earliestResend = issuedAt.plusSeconds(resendCooldownSeconds);
 
-            LocalDateTime earliestResend = issuedAt.plusSeconds(resendCooldownSeconds);
+        if (LocalDateTime.now().isBefore(earliestResend)) {
 
-            if (LocalDateTime.now().isBefore(earliestResend)) {
+            long secondsRemaining = ChronoUnit.SECONDS.between(
+                    LocalDateTime.now(), earliestResend);
 
-                long secondsRemaining = ChronoUnit.SECONDS.between(
-                        LocalDateTime.now(), earliestResend);
+            log.warn(
+                    "Resend OTP blocked — cooldown active for officer id={} email={} "
+                    + "({} s remaining)",
+                    officerId,
+                    maskEmail(officer.getEmail()),
+                    secondsRemaining
+            );
 
-                log.warn(
-                        "Resend OTP blocked — cooldown active for officer id={} email={} "
-                        + "({} s remaining)",
-                        officerId,
-                        maskEmail(officer.getEmail()),
-                        secondsRemaining
-                );
-
-                return new OtpVerifyResponse(
-                        false,
-                        "Please wait " + secondsRemaining
-                                + " second(s) before requesting another code."
-                );
-            }
+            return new OtpVerifyResponse(
+                    false,
+                    "Please wait " + secondsRemaining
+                            + " second(s) before requesting another code."
+            );
         }
 
         // -- Cooldown passed: issue fresh OTP (invalidates previous) ----------
         String otp = generateOtp();
 
-        officer.setOtpCode(otp);
+        officer.setOtpCode(passwordEncoder.encode(otp));
         officer.setOtpExpiresAt(LocalDateTime.now().plusMinutes(otpExpiryMinutes));
+        officer.setOtpFailedAttempts(0);
 
         officerRepository.save(officer);
 
@@ -303,9 +371,17 @@ public class OfficerOtpServiceImpl implements OfficerOtpService {
                 fullName, otp, otpExpiryMinutes);
     }
 
-    /** Finds an officer by id or throws if not found. */
-    private Officer findOfficerOrThrow(Long officerId) {
-        return officerRepository.findById(officerId)
+    /** Matches submitted plaintext OTP against its stored BCrypt hash. */
+    private boolean matchesOtp(String submittedOtp, String storedHash) {
+        return submittedOtp != null
+                && !submittedOtp.isBlank()
+                && storedHash != null
+                && passwordEncoder.matches(submittedOtp, storedHash);
+    }
+
+    /** Finds an officer by id (locked for update) or throws if not found. */
+    private Officer findOfficerForUpdateOrThrow(Long officerId) {
+        return officerRepository.findByIdForUpdate(officerId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Officer not found with id: " + officerId
                 ));

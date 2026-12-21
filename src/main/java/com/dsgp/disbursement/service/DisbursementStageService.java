@@ -7,7 +7,15 @@ import com.dsgp.disbursement.entity.DisbursementStageStatus;
 import com.dsgp.disbursement.entity.DisbursementStatus;
 import com.dsgp.disbursement.repository.DisbursementPlanRepository;
 import com.dsgp.disbursement.repository.DisbursementStageRepository;
+import com.dsgp.integration.treasury.client.MockTreasuryClient;
+import com.dsgp.integration.treasury.client.TreasuryClient;
+import com.dsgp.integration.treasury.dto.TreasuryPaymentRequest;
+import com.dsgp.integration.treasury.dto.TreasuryPaymentResponse;
+import com.dsgp.notification.entity.NotificationType;
+import com.dsgp.notification.event.WorkflowNotificationEvent;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,8 +28,16 @@ import java.util.List;
 @RequiredArgsConstructor
 public class DisbursementStageService {
 
+    private static final int MAX_TREASURY_REF_ATTEMPTS = 5;
+
     private final DisbursementPlanRepository disbursementPlanRepository;
     private final DisbursementStageRepository disbursementStageRepository;
+
+    @Autowired(required = false)
+    private TreasuryClient treasuryClient;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public DisbursementStage createStage(
@@ -162,11 +178,18 @@ public class DisbursementStageService {
     @Transactional
     public DisbursementStage releaseStage(Long stageId) {
 
+        // Acquire pessimistic write lock to prevent concurrent double-release.
         DisbursementStage stage =
-                disbursementStageRepository.findById(stageId)
+                disbursementStageRepository.findByIdForUpdate(stageId)
                         .orElseThrow(() ->
                                 new IllegalArgumentException(
                                         "Disbursement stage not found: " + stageId));
+
+        if (stage.getStatus() == DisbursementStageStatus.RELEASED
+                || MockTreasuryClient.STATUS_MOCK_CONFIRMED.equals(stage.getTreasuryStatus())) {
+            throw new IllegalStateException(
+                    "Stage has already been released.");
+        }
 
         if (stage.getStatus() != DisbursementStageStatus.VERIFIED) {
             throw new IllegalStateException(
@@ -192,6 +215,25 @@ public class DisbursementStageService {
                     "Released amount cannot exceed sanctioned amount.");
         }
 
+        // Initiate simulated Treasury payout when a TreasuryClient bean is present.
+        if (treasuryClient != null) {
+            TreasuryPaymentResponse txResponse = initiateUniqueTreasuryPayment(stage, plan);
+
+            String mode = txResponse.getMode() != null ? txResponse.getMode() : MockTreasuryClient.MODE_MOCK;
+            String status = txResponse.getStatus();
+            String remarks = txResponse.getRemarks();
+
+            stage.setTreasuryReferenceNo(txResponse.getTreasuryReferenceNo());
+            stage.setTreasuryMode(mode);
+            stage.setTreasuryStatus(status);
+            stage.setTreasuryRemarks(remarks);
+
+            if (MockTreasuryClient.STATUS_FAILED.equalsIgnoreCase(status)) {
+                // Keep stage VERIFIED and do NOT mutate plan amounts; return persisted failure.
+                return disbursementStageRepository.save(stage);
+            }
+        }
+
         BigDecimal remaining =
                 plan.getTotalAmount()
                         .subtract(newReleased);
@@ -215,7 +257,81 @@ public class DisbursementStageService {
 
         disbursementPlanRepository.save(plan);
 
-        return disbursementStageRepository.save(stage);
+        DisbursementStage savedStage = disbursementStageRepository.save(stage);
+
+        publishReleaseNotification(savedStage, plan);
+
+        return savedStage;
+    }
+
+    private void publishReleaseNotification(
+            DisbursementStage stage,
+            DisbursementPlan plan) {
+        if (eventPublisher == null
+                || plan == null
+                || plan.getApplication() == null
+                || plan.getApplication().getBeneficiary() == null) {
+            return;
+        }
+
+        Integer beneficiaryId = plan.getApplication().getBeneficiary().getId();
+        Long applicationId = plan.getApplication().getId();
+        String schemeName = plan.getApplication().getScheme() != null
+                ? plan.getApplication().getScheme().getSchemeName()
+                : "your scheme";
+
+        String treasuryNote = "";
+        if (MockTreasuryClient.MODE_MOCK.equalsIgnoreCase(stage.getTreasuryMode())) {
+            treasuryNote = " [MOCK Treasury ref: " + stage.getTreasuryReferenceNo()
+                    + " — SIMULATED, no real funds transferred]";
+        }
+
+        eventPublisher.publishEvent(new WorkflowNotificationEvent(
+                beneficiaryId,
+                applicationId,
+                stage.getStageNumber(),
+                NotificationType.DISBURSEMENT_UPDATE,
+                "Disbursement Stage " + stage.getStageNumber() + " Released",
+                "Disbursement stage " + stage.getStageNumber()
+                        + " of ₹" + stage.getAmount()
+                        + " for '" + schemeName + "' has been released."
+                        + treasuryNote
+        ));
+    }
+
+    private TreasuryPaymentResponse initiateUniqueTreasuryPayment(
+            DisbursementStage stage,
+            DisbursementPlan plan) {
+
+        Long applicationId = plan.getApplication() != null ? plan.getApplication().getId() : null;
+        String schemeName = (plan.getApplication() != null && plan.getApplication().getScheme() != null)
+                ? plan.getApplication().getScheme().getSchemeName()
+                : null;
+
+        TreasuryPaymentRequest request = TreasuryPaymentRequest.builder()
+                .referenceId("DSGP-APP-" + applicationId + "-STAGE-" + stage.getStageNumber())
+                .applicationId(applicationId)
+                .stageId(stage.getId())
+                .stageNumber(stage.getStageNumber())
+                .amount(stage.getAmount())
+                .currency("INR")
+                .schemeName(schemeName)
+                .build();
+
+        for (int attempt = 1; attempt <= MAX_TREASURY_REF_ATTEMPTS; attempt++) {
+            TreasuryPaymentResponse response = treasuryClient.initiatePayment(request);
+            String ref = response != null ? response.getTreasuryReferenceNo() : null;
+            if (ref == null || ref.isBlank()) {
+                throw new IllegalStateException("Treasury client returned an empty transaction reference.");
+            }
+            if (!disbursementStageRepository.existsByTreasuryReferenceNo(ref)) {
+                return response;
+            }
+        }
+
+        throw new IllegalStateException(
+                "Unable to assign a unique Treasury transaction reference after "
+                        + MAX_TREASURY_REF_ATTEMPTS + " attempts.");
     }
 
     @Transactional(readOnly = true)

@@ -9,6 +9,7 @@ function NSP() {
         { label: 'Category', value: 'Education' },
         { label: 'Target Beneficiaries', value: 'Students' },
         { label: 'Scholarship', value: 'Multiple Scholarships' },
+        { label: 'Financial Assistance', value: 'Up to ₹50,000' },
         { label: 'Payment Method', value: 'Direct Benefit Transfer' }
     ];
 

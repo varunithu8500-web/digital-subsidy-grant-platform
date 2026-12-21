@@ -1,5 +1,7 @@
 package com.dsgp.beneficiary.controller;
 
+import com.dsgp.authentication.security.AuditIdentityService;
+import com.dsgp.authentication.security.OwnershipAuthorizationService;
 import com.dsgp.beneficiary.dto.BeneficiaryRegistrationRequest;
 import com.dsgp.beneficiary.dto.BeneficiaryResponse;
 import com.dsgp.beneficiary.dto.BeneficiaryUpdateRequest;
@@ -30,6 +32,8 @@ import java.util.List;
 public class BeneficiaryController {
 
     private final BeneficiaryService beneficiaryService;
+    private final OwnershipAuthorizationService ownershipAuthorizationService;
+    private final AuditIdentityService auditIdentityService;
 
     // ============================================================
     // REGISTER BENEFICIARY
@@ -51,6 +55,8 @@ public class BeneficiaryController {
     @GetMapping("/{id}")
     public ResponseEntity<BeneficiaryResponse> getBeneficiaryById(
             @PathVariable Integer id) {
+
+        ownershipAuthorizationService.requireBeneficiaryReviewAccess(id);
 
         return ResponseEntity.ok(
                 beneficiaryService.getBeneficiaryById(id)
@@ -81,6 +87,8 @@ public class BeneficiaryController {
     public ResponseEntity<BeneficiaryResponse> getBeneficiaryByEmail(
             @RequestParam String email) {
 
+        ownershipAuthorizationService.requireSelfEmailOnly(email);
+
         return ResponseEntity.ok(
                 beneficiaryService.getBeneficiaryByEmail(email)
         );
@@ -94,6 +102,8 @@ public class BeneficiaryController {
     public ResponseEntity<BeneficiaryResponse> getBeneficiaryByGovId(
             @PathVariable String govId) {
 
+        ownershipAuthorizationService.requireGovIdOwnerOrAdmin(govId);
+
         return ResponseEntity.ok(
                 beneficiaryService.getBeneficiaryByGovId(govId)
         );
@@ -106,9 +116,16 @@ public class BeneficiaryController {
     @GetMapping
     public ResponseEntity<List<BeneficiaryResponse>> getAllBeneficiaries() {
 
-        return ResponseEntity.ok(
-                beneficiaryService.getAllBeneficiaries()
-        );
+        List<BeneficiaryResponse> responses = beneficiaryService.getAllBeneficiaries();
+        var allowedIds = ownershipAuthorizationService.resolveAllowedBeneficiaryIdsForCurrentOfficer();
+        if (allowedIds.isPresent()) {
+            var idSet = allowedIds.get();
+            responses = responses.stream()
+                    .filter(r -> idSet.contains(r.getId()))
+                    .toList();
+        }
+
+        return ResponseEntity.ok(responses);
     }
 
     // ============================================================
@@ -119,6 +136,8 @@ public class BeneficiaryController {
     public ResponseEntity<BeneficiaryResponse> updateBeneficiary(
             @PathVariable Integer id,
             @Valid @RequestBody BeneficiaryUpdateRequest request) {
+
+        ownershipAuthorizationService.requireSelfOrAdmin(id);
 
         return ResponseEntity.ok(
                 beneficiaryService.updateBeneficiary(id, request)
@@ -133,6 +152,8 @@ public class BeneficiaryController {
     public ResponseEntity<BeneficiaryResponse> patchBeneficiary(
             @PathVariable Integer id,
             @Valid @RequestBody BeneficiaryUpdateRequest request) {
+
+        ownershipAuthorizationService.requireSelfOrAdmin(id);
 
         return ResponseEntity.ok(
                 beneficiaryService.updateBeneficiary(id, request)
@@ -179,6 +200,9 @@ public class BeneficiaryController {
             String uploadedBy
     ) throws IOException {
 
+        ownershipAuthorizationService.requireDocumentUploadAccess(id, applicationId);
+        String resolvedUploadedBy = auditIdentityService.resolveActorIdentifier(uploadedBy);
+
         DocumentResponse response =
                 beneficiaryService.uploadDocument(
                         id,
@@ -186,7 +210,7 @@ public class BeneficiaryController {
                         stageNumber,
                         file,
                         documentType,
-                        uploadedBy
+                        resolvedUploadedBy
                 );
 
         return ResponseEntity
@@ -202,6 +226,8 @@ public class BeneficiaryController {
     public ResponseEntity<List<DocumentResponse>> getDocuments(
             @PathVariable Integer id) {
 
+        ownershipAuthorizationService.requireBeneficiaryReviewAccess(id);
+
         return ResponseEntity.ok(
                 beneficiaryService.getDocuments(id)
         );
@@ -214,6 +240,8 @@ public class BeneficiaryController {
             @PathVariable Long applicationId,
             @PathVariable Integer stageNumber
     ) {
+
+        ownershipAuthorizationService.requireStageDocumentAccess(id, applicationId);
 
         return ResponseEntity.ok(
                 beneficiaryService.getDocumentsByApplicationAndStage(
@@ -233,10 +261,13 @@ public class BeneficiaryController {
             @PathVariable Integer id,
             @RequestParam("verifiedBy") String verifiedBy) {
 
+        ownershipAuthorizationService.requireOfficerDistrictAccessForBeneficiary(id);
+        String resolvedVerifiedBy = auditIdentityService.resolveOfficerActorIdentifier(verifiedBy);
+
         return ResponseEntity.ok(
                 beneficiaryService.verifyIdentity(
                         id,
-                        verifiedBy
+                        resolvedVerifiedBy
                 )
         );
     }
@@ -249,6 +280,8 @@ public class BeneficiaryController {
     public ResponseEntity<DocumentResponse> getDocumentById(
             @PathVariable Integer id,
             @PathVariable Long documentId) {
+
+        ownershipAuthorizationService.requireBeneficiaryReviewAccess(id);
 
         return ResponseEntity.ok(
                 beneficiaryService.getDocumentById(
@@ -267,6 +300,8 @@ public class BeneficiaryController {
             @PathVariable Integer id,
             @PathVariable Long documentId
     ) throws IOException {
+
+        ownershipAuthorizationService.requireBeneficiaryReviewAccess(id);
 
         DocumentResponse meta =
                 beneficiaryService.getDocumentById(

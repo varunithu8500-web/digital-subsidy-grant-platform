@@ -63,6 +63,18 @@ public class DisbursementStage {
     @Column(name = "compliance_verified_by", length = 255)
     private String complianceVerifiedBy;
 
+    @Column(name = "treasury_reference_no", length = 64, unique = true)
+    private String treasuryReferenceNo;
+
+    @Column(name = "treasury_mode", length = 20)
+    private String treasuryMode;
+
+    @Column(name = "treasury_status", length = 30)
+    private String treasuryStatus;
+
+    @Column(name = "treasury_remarks", length = 255)
+    private String treasuryRemarks;
+
     /*
      * A stage is overdue when its due date is set, falls strictly
      * before today, and payment has not yet been released.

@@ -145,19 +145,24 @@ public class Beneficiary {
     private boolean emailVerified = false;
 
     /**
-     * Stores the active 6-digit OTP (plain digits — short-lived).
-     * Cleared to {@code null} after successful verification.
+     * Stores the BCrypt-hashed 6-digit OTP (short-lived).
+     * Cleared to {@code null} after successful verification or max failed attempts.
      * Never exposed in API responses.
      */
-    @Column(name = "otp_code", length = 6)
+    @Column(name = "otp_code", length = 255)
     private String otpCode;
 
     /**
      * Timestamp at which the current OTP expires.
-     * Cleared to {@code null} after successful verification.
+     * Cleared to {@code null} after successful verification or max failed attempts.
      */
     @Column(name = "otp_expires_at")
     private LocalDateTime otpExpiresAt;
+
+    /** Consecutive failed registration OTP attempts against the active code. */
+    @Column(name = "otp_failed_attempts", nullable = false)
+    @Builder.Default
+    private int otpFailedAttempts = 0;
 
     // ── Login OTP (Milestone 2 — two-factor beneficiary login) ──────────────
     //
@@ -165,20 +170,33 @@ public class Beneficiary {
     // never interfere with each other.
 
     /**
-     * Active 6-digit OTP issued at login time (plain digits — short-lived).
-     * Cleared to {@code null} after the OTP is successfully verified.
+     * Active BCrypt-hashed login OTP issued at login time (short-lived).
+     * Cleared to {@code null} after verification succeeds or max failed attempts.
      * Never exposed in API responses.
      */
-    @Column(name = "login_otp_code", length = 6)
+    @Column(name = "login_otp_code", length = 255)
     private String loginOtpCode;
 
     /**
      * Timestamp at which the current login OTP expires.
-     * Cleared to {@code null} after successful verification.
+     * Cleared to {@code null} after verification succeeds or max failed attempts.
      */
     @Column(name = "login_otp_expires_at")
     private LocalDateTime loginOtpExpiresAt;
 
+    /** Consecutive failed login OTP attempts against the active code. */
+    @Column(name = "login_otp_failed_attempts", nullable = false)
+    @Builder.Default
+    private int loginOtpFailedAttempts = 0;
+
     @Column(name = "last_otp_verified_at")
     private LocalDateTime lastOtpVerifiedAt;
+
+    /**
+     * Incremented whenever the beneficiary resets their password so all
+     * previously issued JWTs are immediately rejected.
+     */
+    @Column(name = "token_version", nullable = false)
+    @Builder.Default
+    private int tokenVersion = 0;
 }

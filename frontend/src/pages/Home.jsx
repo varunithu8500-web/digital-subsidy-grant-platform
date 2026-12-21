@@ -1,10 +1,41 @@
-import { Link } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import '../App.css';
 
 function Home() {
 
+    const navigate = useNavigate();
+    const [searchQuery, setSearchQuery] = useState('');
+    const [trackingRef, setTrackingRef] = useState('');
+    const [trackingError, setTrackingError] = useState('');
+
     const isOfficerLoggedIn =
-        localStorage.getItem('officerLoggedIn') === 'true';
+        sessionStorage.getItem('officerLoggedIn') === 'true';
+
+    const handleSchemeSearch = (e) => {
+        e.preventDefault();
+        const trimmed = searchQuery.trim();
+
+        if (trimmed) {
+            navigate(`/schemes?search=${encodeURIComponent(trimmed)}`);
+            return;
+        }
+
+        navigate('/schemes');
+    };
+
+    const handleTrackingSubmit = (e) => {
+        e.preventDefault();
+        const normalized = trackingRef.trim().toUpperCase();
+
+        if (!normalized) {
+            setTrackingError('Please enter your Tracking Reference to check your application status.');
+            return;
+        }
+
+        setTrackingError('');
+        navigate(`/track?reference=${encodeURIComponent(normalized)}`);
+    };
 
     const stats = [
         {
@@ -131,16 +162,21 @@ function Home() {
                             citizens across India.
                         </p>
 
-                        <div className="hero-search">
+                        <form
+                            className="hero-search"
+                            onSubmit={handleSchemeSearch}
+                        >
 
                             <input
                                 type="text"
                                 className="search-input"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder="Search for schemes by name, category, or keyword..."
                                 aria-label="Search for schemes"
                             />
 
-                        </div>
+                        </form>
 
                         <div className="hero-actions">
 
@@ -306,132 +342,6 @@ function Home() {
 
                 </section>
 
-                {/* ELIGIBILITY FINDER */}
-                <section className="eligibility-finder">
-
-                    <div>
-
-                        <div className="section-header">
-
-                            <h2 className="section-title">
-                                Check Your Eligibility
-                            </h2>
-
-                            <p className="section-subtitle">
-                                Answer a few questions to discover schemes
-                                you may qualify for
-                            </p>
-
-                        </div>
-
-                        <form
-                            className="eligibility-form"
-                            onSubmit={(e) => e.preventDefault()}
-                        >
-
-                            <div className="form-group">
-
-                                <label htmlFor="age">
-                                    Age
-                                </label>
-
-                                <input
-                                    id="age"
-                                    type="number"
-                                    placeholder="Enter your age"
-                                />
-
-                            </div>
-
-                            <div className="form-group">
-
-                                <label htmlFor="occupation">
-                                    Occupation
-                                </label>
-
-                                <select
-                                    id="occupation"
-                                    defaultValue=""
-                                >
-
-                                    <option
-                                        value=""
-                                        disabled
-                                    >
-                                        Select your occupation
-                                    </option>
-
-                                    <option value="farmer">
-                                        Farmer
-                                    </option>
-
-                                    <option value="student">
-                                        Student
-                                    </option>
-
-                                    <option value="entrepreneur">
-                                        Entrepreneur
-                                    </option>
-
-                                </select>
-
-                            </div>
-
-                            <div className="form-group">
-
-                                <label htmlFor="category">
-                                    Social Category
-                                </label>
-
-                                <select
-                                    id="category"
-                                    defaultValue=""
-                                >
-
-                                    <option
-                                        value=""
-                                        disabled
-                                    >
-                                        Select your category
-                                    </option>
-
-                                    <option value="general">
-                                        General
-                                    </option>
-
-                                    <option value="obc">
-                                        OBC
-                                    </option>
-
-                                    <option value="sc">
-                                        SC
-                                    </option>
-
-                                    <option value="st">
-                                        ST
-                                    </option>
-
-                                    <option value="ews">
-                                        EWS
-                                    </option>
-
-                                </select>
-
-                            </div>
-
-                            <button
-                                type="submit"
-                                className="btn btn-primary form-submit"
-                            >
-                                Find Eligible Schemes
-                            </button>
-
-                        </form>
-
-                    </div>
-
-                </section>
-
                 {/* APPLICATION TRACKING */}
                 <section className="tracking-section">
 
@@ -444,7 +354,7 @@ function Home() {
                             </h2>
 
                             <p className="section-subtitle">
-                                Enter your application ID to check the
+                                Enter your Tracking Reference to check the
                                 current status of your submission
                             </p>
 
@@ -452,14 +362,20 @@ function Home() {
 
                         <form
                             className="tracking-form"
-                            onSubmit={(e) => e.preventDefault()}
+                            onSubmit={handleTrackingSubmit}
+                            noValidate
                         >
 
                             <input
                                 type="text"
                                 className="tracking-input"
-                                placeholder="Enter Application ID (e.g., DSGP2024001234)"
-                                aria-label="Application ID"
+                                value={trackingRef}
+                                onChange={(e) => {
+                                    setTrackingRef(e.target.value);
+                                    if (trackingError) setTrackingError('');
+                                }}
+                                placeholder="Enter Tracking Reference (e.g., DSGP-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX)"
+                                aria-label="Tracking Reference"
                             />
 
                             <button
@@ -470,6 +386,20 @@ function Home() {
                             </button>
 
                         </form>
+
+                        {trackingError && (
+                            <p
+                                role="alert"
+                                style={{
+                                    color: '#fecaca',
+                                    textAlign: 'center',
+                                    marginTop: '0.75rem',
+                                    fontSize: '0.9rem'
+                                }}
+                            >
+                                {trackingError}
+                            </p>
+                        )}
 
                     </div>
 

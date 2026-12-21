@@ -2,7 +2,11 @@ package com.dsgp.disbursement.repository;
 
 import com.dsgp.disbursement.entity.DisbursementStage;
 import com.dsgp.disbursement.entity.DisbursementStageStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -38,4 +42,10 @@ public interface DisbursementStageRepository
             com.dsgp.disbursement.entity.ComplianceStatus excludedComplianceStatus,
             LocalDate date
     );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM DisbursementStage s WHERE s.id = :id")
+    Optional<DisbursementStage> findByIdForUpdate(@Param("id") Long id);
+
+    boolean existsByTreasuryReferenceNo(String treasuryReferenceNo);
 }

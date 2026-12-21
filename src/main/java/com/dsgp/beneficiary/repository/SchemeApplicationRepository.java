@@ -55,6 +55,11 @@ public interface SchemeApplicationRepository extends JpaRepository<SchemeApplica
      */
     List<SchemeApplication> findByApplicationStatus(String applicationStatus);
 
+    List<SchemeApplication> findByApplicationStatusAndBeneficiary_DistrictIgnoreCase(
+            String applicationStatus, String district);
+
+    List<SchemeApplication> findByBeneficiary_DistrictIgnoreCase(String district);
+
     /**
      * Returns the application (if any) for a specific beneficiary, scheme, and
      * status. Used by the cooling-period check to locate a previous REJECTED
@@ -66,4 +71,14 @@ public interface SchemeApplicationRepository extends JpaRepository<SchemeApplica
      */
     Optional<SchemeApplication> findByBeneficiaryIdAndSchemeIdAndApplicationStatus(
             Integer beneficiaryId, Long schemeId, String applicationStatus);
+
+    /**
+     * Looks up an application by its opaque public tracking reference.
+     */
+    Optional<SchemeApplication> findByTrackingReference(String trackingReference);
+
+    /**
+     * Checks whether a tracking reference is already assigned.
+     */
+    boolean existsByTrackingReference(String trackingReference);
 }

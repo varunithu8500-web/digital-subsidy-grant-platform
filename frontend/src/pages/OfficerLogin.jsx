@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { verifyOfficerOtp, resendOfficerOtp } from '../services/api';
+import { verifyOfficerOtp, resendOfficerOtp, setOfficerToken } from '../services/api';
 import './OfficerLogin.css';
 
 /**
@@ -268,14 +268,15 @@ function OfficerLogin({ onOfficerLogin }) {
                 return;
             }
 
-            // ── OTP verified: now write session and navigate ───────────────────
-            storeOfficerSession(pendingOfficer);
+            // ── OTP verified: now write verified officer session and navigate ─────
+            const sessionData = result.role ? result : pendingOfficer;
+            storeOfficerSession(sessionData);
 
             if (onOfficerLogin) {
-                onOfficerLogin(pendingOfficer.role);
+                onOfficerLogin(sessionData.role);
             }
 
-            if (pendingOfficer.role === 'ADMIN') {
+            if (sessionData.role === 'ADMIN') {
                 navigate('/admin/dashboard');
             } else {
                 navigate('/officer/dashboard');
@@ -335,6 +336,9 @@ function OfficerLogin({ onOfficerLogin }) {
         sessionStorage.setItem('officerName',     data.fullName || '');
         sessionStorage.setItem('officerRole',     data.role     || '');
         sessionStorage.setItem('officerDistrict', data.district || '');
+        if (data.token) {
+            setOfficerToken(data.token, data.expiresIn);
+        }
     };
 
 
@@ -588,7 +592,7 @@ function OfficerLogin({ onOfficerLogin }) {
                             name="email"
                             type="email"
                             autoComplete="username"
-                            placeholder="e.g. digitalgrant.platform+admin@gmail.com"
+                            placeholder="officer@example.com"
                             value={form.email}
                             onChange={handleChange}
                             className={

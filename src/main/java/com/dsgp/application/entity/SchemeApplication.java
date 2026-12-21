@@ -1,5 +1,6 @@
 package com.dsgp.application.entity;
 
+import com.dsgp.application.util.TrackingReferenceGenerator;
 import com.dsgp.beneficiary.entity.Beneficiary;
 import com.dsgp.beneficiary.entity.Scheme;
 import jakarta.persistence.*;
@@ -87,6 +88,12 @@ public class SchemeApplication {
     @Column(name = "requested_amount", precision = 12, scale = 2, nullable = false)
     private BigDecimal requestedAmount;
 
+    /**
+     * Opaque, non-guessable public tracking reference (never derived from {@link #id}).
+     */
+    @Column(name = "tracking_reference", nullable = false, unique = true, length = 64, updatable = false)
+    private String trackingReference;
+
     /** Timestamp when the application was submitted. Set once on insert. */
     @Column(name = "application_date", nullable = false, updatable = false)
     private LocalDateTime applicationDate;
@@ -94,5 +101,8 @@ public class SchemeApplication {
     @PrePersist
     protected void onCreate() {
         applicationDate = LocalDateTime.now();
+        if (trackingReference == null || trackingReference.isBlank()) {
+            trackingReference = TrackingReferenceGenerator.generate();
+        }
     }
 }

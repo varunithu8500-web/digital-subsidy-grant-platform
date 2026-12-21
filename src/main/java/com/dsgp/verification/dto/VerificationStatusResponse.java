@@ -74,6 +74,13 @@ public class VerificationStatusResponse {
     private BigDecimal sanctionedAmount;
 
     /**
+     * Earliest timestamp when a rejected beneficiary may reapply after the
+     * configured cooling period. {@code null} unless the application is
+     * {@code REJECTED} with a recorded {@code rejectedAt} and positive cooling period.
+     */
+    private LocalDateTime reapplyAfter;
+
+    /**
      * Chronological list of all verification actions taken so far.
      * Empty list if no action has been taken yet.
      */

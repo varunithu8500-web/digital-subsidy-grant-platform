@@ -1,5 +1,5 @@
 import { Link, Routes, Route, useLocation } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import './App.css';
 
 import Home from './pages/Home';
@@ -35,6 +35,19 @@ function App() {
     const [isLoggedIn, setIsLoggedIn] = useState(
         sessionStorage.getItem('isLoggedIn') === 'true'
     );
+
+    useEffect(() => {
+        const handleAuthExpired = (event) => {
+            if (event?.detail?.sessionType === 'beneficiary') {
+                setIsLoggedIn(false);
+            }
+        };
+
+        window.addEventListener('dsgp:auth-expired', handleAuthExpired);
+        return () => {
+            window.removeEventListener('dsgp:auth-expired', handleAuthExpired);
+        };
+    }, []);
 
     const isAdminPage = location.pathname.startsWith('/admin');
 

@@ -10,6 +10,7 @@ import com.dsgp.beneficiary.repository.SchemeApplicationRepository;
 import com.dsgp.eligibility.entity.EligibilityResult;
 import com.dsgp.eligibility.entity.EligibilityStatus;
 import com.dsgp.eligibility.repository.EligibilityResultRepository;
+import com.dsgp.verification.dto.PublicTrackingResponse;
 import com.dsgp.verification.dto.VerificationActionRequest;
 import com.dsgp.verification.dto.VerificationCriterionResponse;
 import com.dsgp.verification.dto.VerificationCriterionUpdateRequest;
@@ -25,6 +26,7 @@ import com.dsgp.verification.repository.VerificationCriterionRepository;
 import com.dsgp.verification.repository.VerificationRecordRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,12 +34,17 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import com.dsgp.beneficiary.repository.BeneficiaryDocumentRepository;
 import com.dsgp.beneficiary.entity.DocumentType;
 import com.dsgp.disbursement.entity.DisbursementType;
 import com.dsgp.disbursement.service.DisbursementPlanService;
+import com.dsgp.notification.entity.NotificationType;
+import com.dsgp.notification.event.WorkflowNotificationEvent;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 
 @Service
 @RequiredArgsConstructor
@@ -72,6 +79,12 @@ public class VerificationServiceImpl implements VerificationService {
     private final VerificationCriterionRepository verificationCriterionRepository;
     private final BeneficiaryDocumentRepository documentRepository;
     private final DisbursementPlanService disbursementPlanService;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
+    @Value("${dsgp.application.rejection-cooling-period-days:30}")
+    private int rejectionCoolingPeriodDays = 30;
     // ========================================================================
     // APPLICATION ROUTING
     // ========================================================================
@@ -221,6 +234,67 @@ public class VerificationServiceImpl implements VerificationService {
         return buildResponse(application);
     }
 
+    /**
+     * Automatically routes a newly submitted application with an eligibility
+     * score greater than 80 directly to District review. Scores of 80 or below
+     * remain PENDING for the Field Officer workflow.
+     *
+     * This is invoked by ApplicationServiceImpl after the application row has
+     * been persisted. It deliberately does not require an officer account,
+     * because this transition is performed by the application-submission
+     * workflow itself.
+     */
+    @Override
+    public VerificationStatusResponse routeAfterSubmission(Long applicationId) {
+        SchemeApplication application = requireApplication(applicationId);
+
+        if (!STATUS_PENDING.equals(application.getApplicationStatus())) {
+            // Safe to call more than once; do not overwrite a workflow already started.
+            return buildResponse(application);
+        }
+
+        EligibilityResult eligibility = eligibilityResultRepository
+                .findByBeneficiaryIdAndSchemeId(
+                        application.getBeneficiary().getId(),
+                        application.getScheme().getId()
+                )
+                .orElseThrow(() -> new InvalidVerificationTransitionException(
+                        "Cannot route application: no eligibility result found."
+                ));
+
+        if (eligibility.getEligibilityStatus() == EligibilityStatus.INELIGIBLE) {
+            throw new InvalidVerificationTransitionException(
+                    "Cannot route an ineligible application."
+            );
+        }
+
+        int score = eligibility.getTotalScore();
+        if (score <= HIGH_SCORE_THRESHOLD) {
+            // PENDING is intentional. The Field Officer starts the standard flow.
+            return buildResponse(application);
+        }
+
+        updateStatus(application, STATUS_DISTRICT_REVIEW);
+        createDistrictCriteria(application);
+        recordAction(
+                application,
+                VerificationStage.DISTRICT,
+                VerificationAction.START,
+                "SYSTEM",
+                "Application automatically routed to District Officer because "
+                        + "eligibility score is " + score + "/100 (> "
+                        + HIGH_SCORE_THRESHOLD + "). Field Officer stage skipped."
+        );
+
+        log.info(
+                "Application automatically routed to District review: applicationId={}, score={}",
+                applicationId,
+                score
+        );
+
+        return buildResponse(application);
+    }
+
     // ========================================================================
     // GET STATUS
     // ========================================================================
@@ -233,6 +307,78 @@ public class VerificationServiceImpl implements VerificationService {
         return buildResponse(
                 requireApplication(applicationId)
         );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<PublicTrackingResponse> getPublicTrackingStatus(
+            String trackingReference) {
+
+        if (trackingReference == null || trackingReference.isBlank()) {
+            return Optional.empty();
+        }
+
+        return applicationRepository.findByTrackingReference(trackingReference)
+                .map(this::buildPublicTrackingResponse);
+    }
+
+    private PublicTrackingResponse buildPublicTrackingResponse(SchemeApplication application) {
+        String status = application.getApplicationStatus();
+        List<VerificationRecord> records = verificationRecordRepository
+                .findBySchemeApplicationIdOrderByPerformedAtAsc(application.getId());
+
+        LocalDateTime lastUpdatedAt = application.getApplicationDate();
+        if (records != null && !records.isEmpty()) {
+            VerificationRecord latest = records.get(records.size() - 1);
+            if (latest.getPerformedAt() != null) {
+                lastUpdatedAt = latest.getPerformedAt();
+            }
+        }
+
+        return PublicTrackingResponse.builder()
+                .trackingReference(application.getTrackingReference())
+                .schemeName(application.getScheme() != null ? application.getScheme().getSchemeName() : null)
+                .applicationStatus(status)
+                .currentStage(mapPublicStage(status))
+                .statusMessage(mapPublicStatusMessage(status))
+                .correctionRequired(STATUS_CORRECTION_REQUIRED.equals(status))
+                .submittedAt(application.getApplicationDate())
+                .lastUpdatedAt(lastUpdatedAt)
+                .build();
+    }
+
+    private String mapPublicStage(String status) {
+        if (status == null) {
+            return "SUBMITTED";
+        }
+        return switch (status) {
+            case STATUS_PENDING -> "SUBMITTED";
+            case STATUS_UNDER_REVIEW -> "FIELD_REVIEW";
+            case STATUS_CORRECTION_REQUIRED -> "CORRECTION_REQUIRED";
+            case STATUS_FIELD_APPROVED, STATUS_ESCALATED, STATUS_DISTRICT_REVIEW -> "DISTRICT_REVIEW";
+            case STATUS_DISTRICT_APPROVED -> "FINANCE_REVIEW";
+            case STATUS_APPROVED -> "APPROVED";
+            case STATUS_REJECTED -> "REJECTED";
+            default -> "IN_PROGRESS";
+        };
+    }
+
+    private String mapPublicStatusMessage(String status) {
+        if (status == null) {
+            return "Your application is being processed.";
+        }
+        return switch (status) {
+            case STATUS_PENDING -> "Your application has been submitted and is awaiting review.";
+            case STATUS_UNDER_REVIEW -> "Your application is currently under field verification.";
+            case STATUS_CORRECTION_REQUIRED ->
+                    "Additional corrections are required. Please sign in to view details and resubmit your application.";
+            case STATUS_FIELD_APPROVED -> "Field verification is complete. Your application is awaiting next-level review.";
+            case STATUS_ESCALATED, STATUS_DISTRICT_REVIEW -> "Your application is currently under district-level review.";
+            case STATUS_DISTRICT_APPROVED -> "District verification is complete. Your application is awaiting final approval.";
+            case STATUS_APPROVED -> "Your application has been approved. Please sign in to view sanction and disbursement details.";
+            case STATUS_REJECTED -> "Your application was not approved. Please sign in for details.";
+            default -> "Your application is being processed.";
+        };
     }
 
     // ========================================================================
@@ -324,6 +470,15 @@ public class VerificationServiceImpl implements VerificationService {
                 nextStatus
         );
 
+        publishNotification(
+                application,
+                NotificationType.APPLICATION_UPDATE,
+                "Field Verification Approved",
+                "Your application for '" + schemeName(application)
+                        + "' has passed field verification and been forwarded for District Officer review."
+                        + remarksSuffix(request.getRemarks())
+        );
+
         return buildResponse(application);
     }
 
@@ -382,6 +537,15 @@ public class VerificationServiceImpl implements VerificationService {
                 "Field REJECT: applicationId={}, by={}",
                 applicationId,
                 request.getPerformedBy()
+        );
+
+        publishNotification(
+                application,
+                NotificationType.APPLICATION_UPDATE,
+                "Application Rejected at Field Review",
+                "Your application for '" + schemeName(application)
+                        + "' was rejected during field verification."
+                        + remarksSuffix(request.getRemarks())
         );
 
         return buildResponse(application);
@@ -498,6 +662,15 @@ public class VerificationServiceImpl implements VerificationService {
                 "Field REQUEST_CORRECTION: applicationId={}, by={}",
                 applicationId,
                 request.getPerformedBy()
+        );
+
+        publishNotification(
+                application,
+                NotificationType.DOCUMENT_REQUEST,
+                "Correction Required",
+                "A Field Officer requested corrections for your application for '"
+                        + schemeName(application) + "'."
+                        + remarksSuffix(request.getRemarks())
         );
 
         return buildResponse(application);
@@ -954,6 +1127,15 @@ public class VerificationServiceImpl implements VerificationService {
                 request.getPerformedBy()
         );
 
+        publishNotification(
+                application,
+                NotificationType.APPLICATION_UPDATE,
+                "District Verification Approved",
+                "Your application for '" + schemeName(application)
+                        + "' has been approved at the District level and forwarded for Finance review."
+                        + remarksSuffix(request.getRemarks())
+        );
+
         return buildResponse(application);
     }
 
@@ -1013,6 +1195,15 @@ public class VerificationServiceImpl implements VerificationService {
                 "District REJECT: applicationId={}, by={}",
                 applicationId,
                 request.getPerformedBy()
+        );
+
+        publishNotification(
+                application,
+                NotificationType.APPLICATION_UPDATE,
+                "Application Rejected at District Review",
+                "Your application for '" + schemeName(application)
+                        + "' was rejected during district verification."
+                        + remarksSuffix(request.getRemarks())
         );
 
         return buildResponse(application);
@@ -1126,6 +1317,16 @@ public class VerificationServiceImpl implements VerificationService {
                 request.getPerformedBy()
         );
 
+        publishNotification(
+                application,
+                NotificationType.APPLICATION_UPDATE,
+                "Application Approved",
+                "Your application for '" + schemeName(application)
+                        + "' has received final Finance approval (sanctioned amount: ₹"
+                        + enteredAmount + ")."
+                        + remarksSuffix(request.getRemarks())
+        );
+
         return buildResponse(application);
     }
 
@@ -1186,7 +1387,49 @@ public class VerificationServiceImpl implements VerificationService {
                 request.getPerformedBy()
         );
 
+        publishNotification(
+                application,
+                NotificationType.APPLICATION_UPDATE,
+                "Application Rejected at Finance Review",
+                "Your application for '" + schemeName(application)
+                        + "' was rejected during finance review."
+                        + remarksSuffix(request.getRemarks())
+        );
+
         return buildResponse(application);
+    }
+
+    private void publishNotification(
+            SchemeApplication application,
+            NotificationType type,
+            String title,
+            String message) {
+        if (eventPublisher == null
+                || application == null
+                || application.getBeneficiary() == null) {
+            return;
+        }
+        eventPublisher.publishEvent(new WorkflowNotificationEvent(
+                application.getBeneficiary().getId(),
+                application.getId(),
+                null,
+                type,
+                title,
+                message
+        ));
+    }
+
+    private String schemeName(SchemeApplication application) {
+        return application.getScheme() != null && application.getScheme().getSchemeName() != null
+                ? application.getScheme().getSchemeName()
+                : "your scheme";
+    }
+
+    private String remarksSuffix(String remarks) {
+        if (remarks == null || remarks.isBlank()) {
+            return "";
+        }
+        return " Remarks: " + remarks.trim();
     }
 
     // ========================================================================
@@ -1826,6 +2069,13 @@ public class VerificationServiceImpl implements VerificationService {
         Scheme scheme =
                 application.getScheme();
 
+        LocalDateTime reapplyAfter = null;
+        if (STATUS_REJECTED.equals(application.getApplicationStatus())
+                && application.getRejectedAt() != null
+                && rejectionCoolingPeriodDays > 0) {
+            reapplyAfter = application.getRejectedAt().plusDays(rejectionCoolingPeriodDays);
+        }
+
         return VerificationStatusResponse.builder()
                 .applicationId(
                         application.getId()
@@ -1851,6 +2101,9 @@ public class VerificationServiceImpl implements VerificationService {
                 .sanctionedAmount(
                         application.getSanctionedAmount()
                 )
+                .reapplyAfter(
+                        reapplyAfter
+                )
                 .history(
                         history
                 )
@@ -1870,4 +2123,3 @@ public class VerificationServiceImpl implements VerificationService {
                 : fallback;
     }
 }
-

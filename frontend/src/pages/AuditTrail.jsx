@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { API_BASE_URL as API_BASE, authFetch } from "../services/api";
 import "./AuditTrail.css";
-
-const API_BASE = "http://localhost:8080/api/v1";
 
 const ALLOWED_ROLES = [
     "ADMIN",
@@ -18,9 +17,10 @@ const AuditTrail = () => {
     const [search, setSearch] = useState("");
     const [actionFilter, setActionFilter] = useState("ALL");
 
-    const officerRole = localStorage.getItem("officerRole");
+    const officerLoggedIn = sessionStorage.getItem("officerLoggedIn") === "true";
+    const officerRole = sessionStorage.getItem("officerRole");
 
-    const isAuthorized = ALLOWED_ROLES.includes(officerRole);
+    const isAuthorized = officerLoggedIn && ALLOWED_ROLES.includes(officerRole);
 
     useEffect(() => {
 
@@ -40,8 +40,10 @@ const AuditTrail = () => {
             setLoading(true);
             setError("");
 
-            const response = await fetch(
-                `${API_BASE}/audit-logs`
+            const response = await authFetch(
+                `${API_BASE}/audit-logs`,
+                {},
+                "officer"
             );
 
             if (!response.ok) {

@@ -1,7 +1,14 @@
 package com.dsgp.beneficiary.security;
 
+import com.dsgp.authentication.security.JwtAuthenticationFilter;
+import com.dsgp.authentication.security.JwtService;
+import com.dsgp.beneficiary.repository.BeneficiaryRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -10,77 +17,148 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.Arrays;
+import java.util.List;
 
 /**
- * Foundation security configuration for the DSGP platform.
+ * Security configuration for the DSGP platform.
  *
- * <p>This class establishes the security architecture skeleton:
- * <ul>
- *   <li>Stateless session management (JWT-based — filter to be added in later phase)</li>
- *   <li>BCrypt password encoder bean</li>
- *   <li>Method-level security enabled ({@code @PreAuthorize} support)</li>
- *   <li>All requests are temporarily permitted during the architecture setup phase</li>
- *   <li>CORS enabled for the DSGP React frontend</li>
- * </ul>
- *
- * <p><strong>Roles defined in the architecture:</strong>
- * <ul>
- *   <li>{@code FIELD_OFFICER} — Ground verification</li>
- *   <li>{@code DISTRICT_OFFICER} — Review and escalation</li>
- *   <li>{@code FINANCE_APPROVER} — Fund release approval</li>
- *   <li>{@code ADMINISTRATOR} — System and scheme setup</li>
- * </ul>
- *
- * <p><strong>Phase:</strong> Architecture setup.
- * JWT filter, UserDetailsService, and full RBAC will be implemented
- * in the Security module implementation phase.
+ * <p>Registers stateless JWT authentication via {@link JwtAuthenticationFilter}
+ * alongside JSON 401/403 handlers. Enforcement of authenticated routes is gated
+ * by {@code app.security.require-authentication} during the Stage 1D-2 transition
+ * until frontend clients attach {@code Authorization: Bearer} headers.
  */
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity(prePostEnabled = true)
 public class SecurityConfig {
 
-    /**
-     * Configures the HTTP security filter chain.
-     *
-     * <p>During the architecture setup phase, all endpoints are permitted
-     * to allow the application context to start and basic API testing.
-     * Full JWT-based authentication and role-based authorization will be
-     * applied in the Security implementation phase.
-     *
-     * @param http the {@link HttpSecurity} to configure
-     * @return the configured {@link SecurityFilterChain}
-     * @throws Exception if security configuration fails
-     */
+    private final JwtService jwtService;
+    private final ObjectMapper objectMapper;
+    private final boolean requireAuthentication;
+
+    @Autowired(required = false)
+    private BeneficiaryRepository beneficiaryRepository;
+
+    @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:5174}")
+    private String allowedOrigins = "http://localhost:5173,http://localhost:5174";
+
+    public SecurityConfig(
+            JwtService jwtService,
+            ObjectMapper objectMapper,
+            @Value("${app.security.require-authentication:true}") boolean requireAuthentication) {
+        this.jwtService = jwtService;
+        this.objectMapper = objectMapper;
+        this.requireAuthentication = requireAuthentication;
+    }
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
-                // Enable CORS for the React frontend
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-
-                // Disable CSRF — using stateless JWT authentication
                 .csrf(AbstractHttpConfigurer::disable)
-
-                // Stateless session — no HTTP session will be created
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(new RestAuthenticationEntryPoint(objectMapper))
+                        .accessDeniedHandler(new RestAccessDeniedHandler(objectMapper))
+                )
+                .authorizeHttpRequests(auth -> {
+                    if (requireAuthentication) {
+                        String[] allOfficers = {
+                                "FIELD_OFFICER",
+                                "DISTRICT_OFFICER",
+                                "FINANCE_APPROVER",
+                                "ADMIN"
+                        };
 
-                // Permit all requests during architecture setup phase.
-                // TODO: Replace with role-based rules in Security implementation phase:
-                //   .requestMatchers("/api/v1/auth/**").permitAll()
-                //   .requestMatchers("/api/v1/admin/**").hasRole("ADMINISTRATOR")
-                //   .requestMatchers("/api/v1/beneficiary/**").hasAnyRole("FIELD_OFFICER", "ADMINISTRATOR")
-                //   .anyRequest().authenticated()
-                .authorizeHttpRequests(auth ->
-                        auth.anyRequest().permitAll());
+                        auth
+                                // Public endpoints
+                                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                                .requestMatchers("/auth/**").permitAll()
+                                .requestMatchers(HttpMethod.POST, "/beneficiaries").permitAll()
+                                .requestMatchers(HttpMethod.GET, "/locations/**").permitAll()
+                                .requestMatchers(HttpMethod.GET, "/schemes", "/schemes/{id:[0-9]+}").permitAll()
+                                .requestMatchers(HttpMethod.GET, "/public/tracking/*").permitAll()
+                                .requestMatchers("/actuator/health", "/actuator/info", "/error").permitAll()
 
-        // TODO: Add JWT authentication filter here in Security implementation phase:
-        //   http.addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                                // ADMIN only
+                                .requestMatchers("/admin/officers/**").hasRole("ADMIN")
+                                .requestMatchers("/admin/budgets/**").hasRole("ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/schemes/admin/all").hasRole("ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/schemes").hasRole("ADMIN")
+                                .requestMatchers(HttpMethod.PUT, "/schemes/**").hasRole("ADMIN")
+                                .requestMatchers(HttpMethod.DELETE, "/schemes/**").hasRole("ADMIN")
+                                .requestMatchers(HttpMethod.DELETE, "/beneficiaries/*").hasRole("ADMIN")
+
+                                // ADMIN, FINANCE_APPROVER, DISTRICT_OFFICER
+                                .requestMatchers("/audit-logs/**").hasAnyRole("ADMIN", "FINANCE_APPROVER", "DISTRICT_OFFICER")
+                                .requestMatchers("/disbursements/analytics/**").hasAnyRole("ADMIN", "FINANCE_APPROVER", "DISTRICT_OFFICER")
+
+                                // FIELD_OFFICER
+                                .requestMatchers(HttpMethod.POST,
+                                        "/verification/applications/*/start",
+                                        "/verification/applications/*/field-approve",
+                                        "/verification/applications/*/field-reject",
+                                        "/verification/applications/*/escalate",
+                                        "/verification/applications/*/request-correction"
+                                ).hasRole("FIELD_OFFICER")
+
+                                // DISTRICT_OFFICER
+                                .requestMatchers(HttpMethod.POST,
+                                        "/verification/applications/*/district-approve",
+                                        "/verification/applications/*/district-reject"
+                                ).hasRole("DISTRICT_OFFICER")
+
+                                // FINANCE_APPROVER
+                                .requestMatchers(HttpMethod.POST,
+                                        "/verification/applications/*/finance-approve",
+                                        "/verification/applications/*/finance-reject",
+                                        "/disbursements/application/*/plan",
+                                        "/disbursements/*/stages"
+                                ).hasRole("FINANCE_APPROVER")
+                                .requestMatchers(HttpMethod.PUT,
+                                        "/disbursements/stages/*/verify",
+                                        "/disbursements/stages/*/release",
+                                        "/disbursements/stages/*/compliance"
+                                ).hasRole("FINANCE_APPROVER")
+
+                                // BENEFICIARY
+                                .requestMatchers(HttpMethod.POST,
+                                        "/verification/applications/*/resubmit"
+                                ).hasRole("BENEFICIARY")
+
+                                // Officer-only endpoints
+                                .requestMatchers(HttpMethod.GET,
+                                        "/applications",
+                                        "/applications/all",
+                                        "/beneficiaries",
+                                        "/eligibility/scheme/*",
+                                        "/verification/applications/*/criteria"
+                                ).hasAnyRole(allOfficers)
+                                .requestMatchers(HttpMethod.PATCH,
+                                        "/verification/applications/*/criteria/*"
+                                ).hasAnyRole("FIELD_OFFICER", "DISTRICT_OFFICER")
+                                .requestMatchers(HttpMethod.PATCH,
+                                        "/beneficiaries/*/verify-identity"
+                                ).hasAnyRole("FIELD_OFFICER", "DISTRICT_OFFICER", "ADMIN")
+                                .requestMatchers(HttpMethod.POST, "/notifications").hasAnyRole(allOfficers)
+
+                                // Everything else (including GET /verification/applications/{id}) requires authentication
+                                .anyRequest().authenticated();
+                    } else {
+                        auth.anyRequest().permitAll();
+                    }
+                })
+                .addFilterBefore(
+                        new JwtAuthenticationFilter(jwtService, beneficiaryRepository),
+                        UsernamePasswordAuthenticationFilter.class
+                );
 
         return http.build();
     }
@@ -88,8 +166,8 @@ public class SecurityConfig {
     /**
      * CORS configuration for the DSGP frontend.
      *
-     * <p>Allows the React/Vite frontend running on localhost:5173
-     * to communicate with the Spring Boot backend running on localhost:8080.
+     * <p>Reads allowed origins from {@code app.cors.allowed-origins}
+     * (comma-separated, trimmed, empty entries ignored).
      *
      * @return CORS configuration source
      */
@@ -97,9 +175,7 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
 
-        configuration.setAllowedOrigins(
-                Arrays.asList("http://localhost:5173")
-        );
+        configuration.setAllowedOrigins(parseAllowedOrigins(allowedOrigins));
 
         configuration.setAllowedMethods(
                 Arrays.asList(
@@ -124,6 +200,17 @@ public class SecurityConfig {
         source.registerCorsConfiguration("/**", configuration);
 
         return source;
+    }
+
+    static List<String> parseAllowedOrigins(String rawOrigins) {
+        if (rawOrigins == null || rawOrigins.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(rawOrigins.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .distinct()
+                .toList();
     }
 
     /**

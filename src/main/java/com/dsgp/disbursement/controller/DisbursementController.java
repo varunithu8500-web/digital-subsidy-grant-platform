@@ -2,6 +2,8 @@ package com.dsgp.disbursement.controller;
 
 import com.dsgp.application.entity.SchemeApplication;
 import com.dsgp.audit.service.AuditLogService;
+import com.dsgp.authentication.security.AuditIdentityService;
+import com.dsgp.authentication.security.OwnershipAuthorizationService;
 import com.dsgp.beneficiary.repository.SchemeApplicationRepository;
 import com.dsgp.disbursement.dto.DisbursementStageRequest;
 import com.dsgp.disbursement.entity.ComplianceStatus;
@@ -19,7 +21,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/disbursements")
+@RequestMapping("/disbursements")
 @RequiredArgsConstructor
 public class DisbursementController {
 
@@ -28,6 +30,8 @@ public class DisbursementController {
     private final DisbursementPlanService disbursementPlanService;
     private final SchemeApplicationRepository schemeApplicationRepository;
     private final AuditLogService auditLogService;
+    private final OwnershipAuthorizationService ownershipAuthorizationService;
+    private final AuditIdentityService auditIdentityService;
 
     /*
      * Get disbursement plan using application ID
@@ -35,6 +39,8 @@ public class DisbursementController {
     @GetMapping("/application/{applicationId}/plan")
     public ResponseEntity<DisbursementPlan> getPlanByApplicationId(
             @PathVariable Long applicationId) {
+
+        ownershipAuthorizationService.requireApplicationAccess(applicationId);
 
         return disbursementPlanRepository
                 .findByApplication_Id(applicationId)
@@ -66,10 +72,11 @@ public class DisbursementController {
         /*
          * Create audit log when officerId is available.
          */
-        if (officerId != null && auditLogService != null) {
+        Long resolvedOfficerId = auditIdentityService.resolveOfficerId(officerId);
+        if (resolvedOfficerId != null && auditLogService != null) {
 
             auditLogService.createAuditLog(
-                    officerId,
+                    resolvedOfficerId,
                     "DISBURSEMENT_PLAN_CREATED",
                     "DISBURSEMENT_PLAN",
                     plan.getId(),
@@ -103,10 +110,11 @@ public class DisbursementController {
         /*
          * Create audit log when officerId is available.
          */
-        if (officerId != null && auditLogService != null) {
+        Long resolvedOfficerId = auditIdentityService.resolveOfficerId(officerId);
+        if (resolvedOfficerId != null && auditLogService != null) {
 
             auditLogService.createAuditLog(
-                    officerId,
+                    resolvedOfficerId,
                     "DISBURSEMENT_STAGE_CREATED",
                     "DISBURSEMENT_STAGE",
                     stage.getId(),
@@ -125,6 +133,8 @@ public class DisbursementController {
     @GetMapping("/{planId}/stages")
     public ResponseEntity<List<DisbursementStage>> getStages(
             @PathVariable Long planId) {
+
+        ownershipAuthorizationService.requirePlanAccess(planId);
 
         return ResponseEntity.ok(
                 disbursementStageService.getStages(planId)
@@ -147,10 +157,11 @@ public class DisbursementController {
         /*
          * Create audit log when officerId is available.
          */
-        if (officerId != null && auditLogService != null) {
+        Long resolvedOfficerId = auditIdentityService.resolveOfficerId(officerId);
+        if (resolvedOfficerId != null && auditLogService != null) {
 
             auditLogService.createAuditLog(
-                    officerId,
+                    resolvedOfficerId,
                     "DISBURSEMENT_STAGE_VERIFIED",
                     "DISBURSEMENT_STAGE",
                     stage.getId(),
@@ -172,18 +183,30 @@ public class DisbursementController {
         DisbursementStage stage =
                 disbursementStageService.releaseStage(stageId);
 
+        boolean failed = "FAILED".equalsIgnoreCase(stage.getTreasuryStatus());
+
         /*
          * Create audit log when officerId is available.
          */
-        if (officerId != null && auditLogService != null) {
+        Long resolvedOfficerId = auditIdentityService.resolveOfficerId(officerId);
+        if (resolvedOfficerId != null && auditLogService != null) {
+
+            String refPart = stage.getTreasuryReferenceNo() != null
+                    ? " [" + (stage.getTreasuryMode() != null ? stage.getTreasuryMode() : "MOCK")
+                            + " ref=" + stage.getTreasuryReferenceNo() + "]"
+                    : "";
 
             auditLogService.createAuditLog(
-                    officerId,
-                    "DISBURSEMENT_STAGE_RELEASED",
+                    resolvedOfficerId,
+                    failed ? "DISBURSEMENT_STAGE_RELEASE_FAILED" : "DISBURSEMENT_STAGE_RELEASED",
                     "DISBURSEMENT_STAGE",
                     stage.getId(),
-                    "Disbursement stage released"
+                    (failed ? "Disbursement stage release failed" : "Disbursement stage released") + refPart
             );
+        }
+
+        if (failed) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(stage);
         }
 
         return ResponseEntity.ok(stage);
@@ -205,21 +228,23 @@ public class DisbursementController {
             @RequestParam String verifiedBy,
             @RequestParam(required = false) Long officerId) {
 
+        String resolvedVerifiedBy = auditIdentityService.resolveOfficerActorIdentifier(verifiedBy);
         DisbursementStage stage =
                 disbursementStageService.updateComplianceStatus(
                         stageId,
                         status,
                         remarks,
-                        verifiedBy
+                        resolvedVerifiedBy
                 );
 
         /*
          * Create audit log when officerId is available.
          */
-        if (officerId != null && auditLogService != null) {
+        Long resolvedOfficerId = auditIdentityService.resolveOfficerId(officerId);
+        if (resolvedOfficerId != null && auditLogService != null) {
 
             auditLogService.createAuditLog(
-                    officerId,
+                    resolvedOfficerId,
                     "COMPLIANCE_STATUS_UPDATED",
                     "DISBURSEMENT_STAGE",
                     stage.getId(),

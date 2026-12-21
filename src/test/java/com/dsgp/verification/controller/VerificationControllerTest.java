@@ -1,6 +1,9 @@
 package com.dsgp.verification.controller;
 
 import com.dsgp.GovernmentSchemeApplication;
+import com.dsgp.authentication.security.JwtService;
+import com.dsgp.authentication.security.AuditIdentityService;
+import com.dsgp.authentication.security.OwnershipAuthorizationService;
 import com.dsgp.beneficiary.security.SecurityConfig;
 import com.dsgp.config.ApiErrorResponse;
 import com.dsgp.config.GlobalExceptionHandler;
@@ -37,9 +40,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * JSON shape, and exception-to-HTTP mapping for the verification endpoints.
  */
 @WebMvcTest(controllers = VerificationController.class)
-@Import({SecurityConfig.class, GlobalExceptionHandler.class, ApiErrorResponse.class})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class, ApiErrorResponse.class, AuditIdentityService.class})
 @ContextConfiguration(classes = {GovernmentSchemeApplication.class, VerificationController.class,
-        SecurityConfig.class, GlobalExceptionHandler.class, ApiErrorResponse.class})
+        SecurityConfig.class, GlobalExceptionHandler.class, ApiErrorResponse.class, AuditIdentityService.class})
 @ActiveProfiles("test")
 @WithMockUser
 @DisplayName("VerificationController")
@@ -50,6 +53,12 @@ class VerificationControllerTest {
 
     @MockBean
     private VerificationService verificationService;
+
+    @MockBean
+    private JwtService jwtService;
+
+    @MockBean
+    private OwnershipAuthorizationService ownershipAuthorizationService;
 
     private ObjectMapper objectMapper;
 

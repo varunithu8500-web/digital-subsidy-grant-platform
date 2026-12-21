@@ -1,0 +1,22 @@
+# Environment & secrets (never copy into image)
+.env
+.env.*
+
+# Version control & IDE metadata
+.git
+.github
+.idea
+.vscode
+*.iml
+
+# Build outputs & runtime files
+target
+uploads
+*.log
+
+# Non-backend directories
+frontend
+database
+presentation-evidence
+compose.yaml
+README.md

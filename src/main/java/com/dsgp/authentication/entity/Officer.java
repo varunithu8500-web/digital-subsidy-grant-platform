@@ -62,11 +62,11 @@ public class Officer {
     // ── Email OTP fields (officer login second factor) ─────────────────────
 
     /**
-     * 6-digit OTP issued during the officer login flow.
+     * BCrypt-hashed OTP issued during the officer login flow.
      * Null when no login OTP is pending.
      * Never returned in API responses.
      */
-    @Column(name = "otp_code", length = 6)
+    @Column(name = "otp_code", length = 255)
     private String otpCode;
 
     /**
@@ -75,6 +75,11 @@ public class Officer {
      */
     @Column(name = "otp_expires_at")
     private LocalDateTime otpExpiresAt;
+
+    /** Consecutive failed verification attempts against the active officer OTP. */
+    @Column(name = "otp_failed_attempts", nullable = false)
+    @Builder.Default
+    private int otpFailedAttempts = 0;
 
     @Column(name = "last_otp_verified_at")
     private LocalDateTime lastOtpVerifiedAt;

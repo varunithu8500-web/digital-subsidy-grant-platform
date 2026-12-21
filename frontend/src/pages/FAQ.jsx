@@ -92,7 +92,7 @@ const FAQ_DATA = [
             },
             {
                 q: 'How can I get help if I have an issue with the portal?',
-                a: 'For portal usage help, refer to the Help & Guidance page. For technical support, submit a request through the Contact page. You can also reach our support team at support@dsgp.gov.in or call the helpline (Mon–Fri, 9 AM–6 PM IST).',
+                a: 'For portal usage help, refer to the Help & Guidance page. You can reach the project support inbox at digitalgrant.platform@gmail.com. Note that the form on the Contact page is currently a demonstration preview and does not send messages.',
             },
             {
                 q: 'Is beneficiary data stored securely in DSGP?',
@@ -100,7 +100,7 @@ const FAQ_DATA = [
             },
             {
                 q: 'How do I report a technical issue or a bug in the portal?',
-                a: 'Use the Contact page to submit a technical issue report. Include a description of the problem, the steps to reproduce it, any error messages displayed, and the browser and device you are using. Our technical team will investigate and respond within 2 working days.',
+                a: 'To report a technical issue or bug, email digitalgrant.platform@gmail.com with a description of the problem, steps to reproduce it, any error messages displayed, and your browser/device details. The form on the Contact page is currently a demonstration preview only and does not submit messages.',
             },
         ],
     },

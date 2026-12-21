@@ -1,6 +1,7 @@
 package com.dsgp.scheme.controller;
 
 import com.dsgp.GovernmentSchemeApplication;
+import com.dsgp.authentication.security.JwtService;
 import com.dsgp.beneficiary.security.SecurityConfig;
 import com.dsgp.config.ApiErrorResponse;
 import com.dsgp.config.GlobalExceptionHandler;
@@ -50,6 +51,9 @@ class SchemeControllerTest {
 
     @MockBean
     private SchemeService schemeService;
+
+    @MockBean
+    private JwtService jwtService;
 
     private ObjectMapper objectMapper;
 

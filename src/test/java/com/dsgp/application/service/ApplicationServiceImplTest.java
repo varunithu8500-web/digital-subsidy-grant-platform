@@ -10,10 +10,14 @@ import com.dsgp.beneficiary.exception.BeneficiaryNotFoundException;
 import com.dsgp.beneficiary.repository.BeneficiaryRepository;
 import com.dsgp.beneficiary.repository.SchemeApplicationRepository;
 import com.dsgp.beneficiary.repository.SchemeRepository;
+import com.dsgp.eligibility.dto.EligibilityCheckRequest;
+import com.dsgp.eligibility.dto.EligibilityResultResponse;
 import com.dsgp.eligibility.entity.EligibilityResult;
 import com.dsgp.eligibility.entity.EligibilityStatus;
 import com.dsgp.eligibility.repository.EligibilityResultRepository;
+import com.dsgp.eligibility.service.EligibilityService;
 import com.dsgp.scheme.exception.SchemeNotFoundException;
+import com.dsgp.verification.service.VerificationService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -44,7 +48,9 @@ class ApplicationServiceImplTest {
     @Mock private BeneficiaryRepository      beneficiaryRepository;
     @Mock private SchemeRepository           schemeRepository;
     @Mock private EligibilityResultRepository eligibilityResultRepository;
+    @Mock private EligibilityService          eligibilityService;
     @Mock private SchemeApplicationRepository applicationRepository;
+    @Mock private VerificationService         verificationService;
 
     @InjectMocks
     private ApplicationServiceImpl applicationService;
@@ -68,6 +74,30 @@ class ApplicationServiceImplTest {
         s.setGrantAmount(new BigDecimal("6000.00"));
         s.setActive(true);
         return s;
+    }
+
+    private EligibilityResultResponse eligibleResponse() {
+        return EligibilityResultResponse.builder()
+                .beneficiaryId(BENEFICIARY_ID)
+                .schemeId(SCHEME_ID)
+                .schemeName("PM-KISAN Samman Nidhi")
+                .totalScore(80)
+                .eligibilityStatus(EligibilityStatus.ELIGIBLE)
+                .eligible(true)
+                .evaluatedAt(LocalDateTime.now())
+                .build();
+    }
+
+    private EligibilityResultResponse ineligibleResponse(int score) {
+        return EligibilityResultResponse.builder()
+                .beneficiaryId(BENEFICIARY_ID)
+                .schemeId(SCHEME_ID)
+                .schemeName("PM-KISAN Samman Nidhi")
+                .totalScore(score)
+                .eligibilityStatus(EligibilityStatus.INELIGIBLE)
+                .eligible(false)
+                .evaluatedAt(LocalDateTime.now())
+                .build();
     }
 
     private EligibilityResult eligibleResult() {
@@ -154,8 +184,8 @@ class ApplicationServiceImplTest {
                     .willReturn(Optional.of(beneficiary()));
             given(schemeRepository.findById(SCHEME_ID))
                     .willReturn(Optional.of(scheme()));
-            given(eligibilityResultRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
-                    .willReturn(Optional.of(eligibleResult()));
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(eligibleResponse());
             given(applicationRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
                     .willReturn(Optional.empty());
             given(applicationRepository.save(any(SchemeApplication.class)))
@@ -188,8 +218,8 @@ class ApplicationServiceImplTest {
                     .willReturn(Optional.of(beneficiary()));
             given(schemeRepository.findById(SCHEME_ID))
                     .willReturn(Optional.of(scheme()));
-            given(eligibilityResultRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
-                    .willReturn(Optional.of(eligibleResult()));
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(eligibleResponse());
             given(applicationRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
                     .willReturn(Optional.empty());
             given(applicationRepository.save(any(SchemeApplication.class)))
@@ -237,25 +267,132 @@ class ApplicationServiceImplTest {
         }
     }
 
-    // ── Eligibility not checked ───────────────────────────────────────────────
+    // ── Eligibility missing / null / unexpected ───────────────────────────────
 
     @Nested
-    @DisplayName("submitApplication — eligibility not checked")
+    @DisplayName("submitApplication — eligibility not verified")
     class EligibilityNotChecked {
 
         @Test
-        @DisplayName("throws ApplicationException when no eligibility result exists")
-        void submit_noEligibilityResult_throws() {
+        @DisplayName("throws ApplicationException when re-evaluation returns null")
+        void submit_nullEligibilityResult_throws() {
             given(beneficiaryRepository.findById(BENEFICIARY_ID))
                     .willReturn(Optional.of(beneficiary()));
             given(schemeRepository.findById(SCHEME_ID))
                     .willReturn(Optional.of(scheme()));
-            given(eligibilityResultRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
-                    .willReturn(Optional.empty());
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(null);
 
             assertThatThrownBy(() -> applicationService.submitApplication(request()))
                     .isInstanceOf(ApplicationException.class)
-                    .hasMessageContaining("Eligibility has not been checked");
+                    .hasMessageContaining("could not be verified");
+
+            then(applicationRepository).should(never()).save(any());
+        }
+
+        @Test
+        @DisplayName("throws ApplicationException when re-evaluation returns null eligibilityStatus")
+        void submit_nullEligibilityStatus_throws() {
+            EligibilityResultResponse missingStatus = EligibilityResultResponse.builder()
+                    .beneficiaryId(BENEFICIARY_ID)
+                    .schemeId(SCHEME_ID)
+                    .schemeName("PM-KISAN Samman Nidhi")
+                    .totalScore(85)
+                    .eligibilityStatus(null)
+                    .eligible(true)
+                    .build();
+
+            given(beneficiaryRepository.findById(BENEFICIARY_ID))
+                    .willReturn(Optional.of(beneficiary()));
+            given(schemeRepository.findById(SCHEME_ID))
+                    .willReturn(Optional.of(scheme()));
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(missingStatus);
+
+            assertThatThrownBy(() -> applicationService.submitApplication(request()))
+                    .isInstanceOf(ApplicationException.class)
+                    .hasMessageContaining("could not be verified");
+
+            then(applicationRepository).should(never()).save(any());
+        }
+    }
+
+    // ── Stale eligibility & fresh score ───────────────────────────────────────
+
+    @Nested
+    @DisplayName("submitApplication — stale eligibility prevention")
+    class StaleEligibilityPrevention {
+
+        @Test
+        @DisplayName("rejects submission when stored result was ELIGIBLE (75) but current profile is INELIGIBLE (40)")
+        void submit_staleEligibleNowIneligible_throws() {
+            given(beneficiaryRepository.findById(BENEFICIARY_ID))
+                    .willReturn(Optional.of(beneficiary()));
+            given(schemeRepository.findById(SCHEME_ID))
+                    .willReturn(Optional.of(scheme()));
+            // Stored result in DB is ignored in favor of fresh checkEligibility() result.
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(ineligibleResponse(40));
+
+            assertThatThrownBy(() -> applicationService.submitApplication(request()))
+                    .isInstanceOf(ApplicationException.class)
+                    .hasMessageContaining("not currently eligible")
+                    .hasMessageContaining("40");
+
+            then(eligibilityResultRepository).should(never())
+                    .findByBeneficiaryIdAndSchemeId(any(), any());
+            then(applicationRepository).should(never()).save(any());
+        }
+
+        @Test
+        @DisplayName("rejects submission when score >= 60 but mandatory condition fails (INELIGIBLE)")
+        void submit_mandatoryConditionFailed_throws() {
+            given(beneficiaryRepository.findById(BENEFICIARY_ID))
+                    .willReturn(Optional.of(beneficiary()));
+            given(schemeRepository.findById(SCHEME_ID))
+                    .willReturn(Optional.of(scheme()));
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(ineligibleResponse(65));
+
+            assertThatThrownBy(() -> applicationService.submitApplication(request()))
+                    .isInstanceOf(ApplicationException.class)
+                    .hasMessageContaining("not currently eligible")
+                    .hasMessageContaining("65");
+
+            then(applicationRepository).should(never()).save(any());
+        }
+
+        @Test
+        @DisplayName("uses freshly calculated score in ApplicationResponse and routes after save")
+        void submit_usesFreshScore() {
+            EligibilityResultResponse fresh = EligibilityResultResponse.builder()
+                    .beneficiaryId(BENEFICIARY_ID)
+                    .schemeId(SCHEME_ID)
+                    .schemeName("PM-KISAN Samman Nidhi")
+                    .totalScore(92)
+                    .eligibilityStatus(EligibilityStatus.ELIGIBLE)
+                    .eligible(true)
+                    .evaluatedAt(LocalDateTime.now())
+                    .build();
+
+            given(beneficiaryRepository.findById(BENEFICIARY_ID))
+                    .willReturn(Optional.of(beneficiary()));
+            given(schemeRepository.findById(SCHEME_ID))
+                    .willReturn(Optional.of(scheme()));
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(fresh);
+            given(applicationRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
+                    .willReturn(Optional.empty());
+            given(applicationRepository.save(any(SchemeApplication.class)))
+                    .willReturn(savedApplication());
+
+            ApplicationResponse response = applicationService.submitApplication(request());
+
+            assertThat(response.getEligibilityScore()).isEqualTo(92);
+            then(eligibilityService).should(times(1))
+                    .checkEligibility(any(EligibilityCheckRequest.class));
+            then(verificationService).should(times(1))
+                    .routeAfterSubmission(999L);
         }
     }
 
@@ -272,12 +409,12 @@ class ApplicationServiceImplTest {
                     .willReturn(Optional.of(beneficiary()));
             given(schemeRepository.findById(SCHEME_ID))
                     .willReturn(Optional.of(scheme()));
-            given(eligibilityResultRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
-                    .willReturn(Optional.of(ineligibleResult()));
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(ineligibleResponse(40));
 
             assertThatThrownBy(() -> applicationService.submitApplication(request()))
                     .isInstanceOf(ApplicationException.class)
-                    .hasMessageContaining("not eligible")
+                    .hasMessageContaining("not currently eligible")
                     .hasMessageContaining("40");   // score appears in message
         }
 
@@ -288,8 +425,8 @@ class ApplicationServiceImplTest {
                     .willReturn(Optional.of(beneficiary()));
             given(schemeRepository.findById(SCHEME_ID))
                     .willReturn(Optional.of(scheme()));
-            given(eligibilityResultRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
-                    .willReturn(Optional.of(ineligibleResult()));
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(ineligibleResponse(40));
 
             assertThatThrownBy(() -> applicationService.submitApplication(request()))
                     .isInstanceOf(ApplicationException.class);
@@ -311,8 +448,8 @@ class ApplicationServiceImplTest {
                     .willReturn(Optional.of(beneficiary()));
             given(schemeRepository.findById(SCHEME_ID))
                     .willReturn(Optional.of(scheme()));
-            given(eligibilityResultRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
-                    .willReturn(Optional.of(eligibleResult()));
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(eligibleResponse());
             given(applicationRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
                     .willReturn(Optional.of(savedApplication()));
 
@@ -328,8 +465,8 @@ class ApplicationServiceImplTest {
                     .willReturn(Optional.of(beneficiary()));
             given(schemeRepository.findById(SCHEME_ID))
                     .willReturn(Optional.of(scheme()));
-            given(eligibilityResultRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
-                    .willReturn(Optional.of(eligibleResult()));
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(eligibleResponse());
             given(applicationRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
                     .willReturn(Optional.of(savedApplication()));
 
@@ -399,8 +536,8 @@ class ApplicationServiceImplTest {
                     .willReturn(Optional.of(beneficiary()));
             given(schemeRepository.findById(SCHEME_ID))
                     .willReturn(Optional.of(scheme()));
-            given(eligibilityResultRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
-                    .willReturn(Optional.of(eligibleResult()));
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(eligibleResponse());
             given(applicationRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
                     .willReturn(Optional.empty());
             given(applicationRepository.save(any(SchemeApplication.class)))
@@ -458,8 +595,8 @@ class ApplicationServiceImplTest {
                     .willReturn(Optional.of(beneficiary()));
             given(schemeRepository.findById(SCHEME_ID))
                     .willReturn(Optional.of(scheme()));
-            given(eligibilityResultRepository.findByBeneficiaryIdAndSchemeId(BENEFICIARY_ID, SCHEME_ID))
-                    .willReturn(Optional.of(eligibleResult()));
+            given(eligibilityService.checkEligibility(any(EligibilityCheckRequest.class)))
+                    .willReturn(eligibleResponse());
         }
 
         @Test

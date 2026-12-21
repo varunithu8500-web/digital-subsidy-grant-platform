@@ -1,5 +1,6 @@
 package com.dsgp.authentication.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
@@ -7,12 +8,11 @@ import lombok.Data;
  * Response body for {@code POST /auth/login}.
  *
  * <p>When {@code otpRequired = true} the password check passed and a login OTP
- * has been dispatched to {@code email}.  In this case {@code beneficiaryId} and
- * {@code name} are {@code null} — the session is granted only after the OTP is
- * successfully verified via {@code POST /auth/verify-login-otp}.
+ * has been dispatched to {@code email}. In this case {@code beneficiaryId},
+ * {@code name}, and {@code token} are {@code null}.
  *
- * <p>When {@code otpRequired = false} (legacy / unverified-blocked path) the
- * response carries the normal success/failure fields.
+ * <p>When {@code otpRequired = false} and {@code success = true} (trusted
+ * 24-hour OTP window), the response carries the beneficiary's JWT.
  */
 @Data
 @AllArgsConstructor
@@ -25,8 +25,6 @@ public class LoginResponse {
 
     /**
      * {@code true} when the caller must proceed to the OTP verification step.
-     * The frontend should show an OTP input and call
-     * {@code POST /auth/verify-login-otp}.
      */
     private boolean otpRequired;
 
@@ -35,4 +33,23 @@ public class LoginResponse {
      * Present only when {@code otpRequired = true}.
      */
     private String email;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String token;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String tokenType;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Long expiresIn;
+
+    public LoginResponse(
+            boolean success,
+            String message,
+            Integer beneficiaryId,
+            String name,
+            boolean otpRequired,
+            String email) {
+        this(success, message, beneficiaryId, name, otpRequired, email, null, null, null);
+    }
 }

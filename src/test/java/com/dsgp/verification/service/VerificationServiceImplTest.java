@@ -2075,6 +2075,44 @@ class VerificationServiceImplTest {
             ).isEqualTo(
                     "UNDER_REVIEW"
             );
+
+            assertThat(response.getReapplyAfter()).isNull();
+        }
+
+        @Test
+        void getStatusPopulatesReapplyAfterForRejectedApplication() {
+
+            LocalDateTime rejectedAt = LocalDateTime.of(2026, 4, 10, 12, 0);
+            SchemeApplication application = application("REJECTED");
+            application.setRejectedAt(rejectedAt);
+
+            given(applicationRepository.findById(APP_ID))
+                    .willReturn(Optional.of(application));
+            mockHistory();
+
+            ReflectionTestUtils.setField(service, "rejectionCoolingPeriodDays", 30);
+
+            VerificationStatusResponse response = service.getStatus(APP_ID);
+
+            assertThat(response.getReapplyAfter()).isEqualTo(rejectedAt.plusDays(30));
+        }
+
+        @Test
+        void getStatusLeavesReapplyAfterNullWithoutRejectedAtOrZeroCoolingPeriod() {
+
+            SchemeApplication rejectedWithoutDate = application("REJECTED");
+            rejectedWithoutDate.setRejectedAt(null);
+
+            given(applicationRepository.findById(APP_ID))
+                    .willReturn(Optional.of(rejectedWithoutDate));
+            mockHistory();
+
+            assertThat(service.getStatus(APP_ID).getReapplyAfter()).isNull();
+
+            rejectedWithoutDate.setRejectedAt(LocalDateTime.of(2026, 4, 10, 12, 0));
+            ReflectionTestUtils.setField(service, "rejectionCoolingPeriodDays", 0);
+
+            assertThat(service.getStatus(APP_ID).getReapplyAfter()).isNull();
         }
     }
 

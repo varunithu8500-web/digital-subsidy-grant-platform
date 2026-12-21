@@ -99,35 +99,21 @@ function Contact() {
                                 <div className="contact-info-icon" aria-hidden="true">📧</div>
                                 <div>
                                     <div className="contact-info-label">Email Support</div>
-                                    <div className="contact-info-value">support@dsgp.gov.in</div>
-                                    <div className="contact-info-note">Response within 2 working days</div>
-                                </div>
-                            </div>
-
-                            <div className="contact-info-card">
-                                <div className="contact-info-icon" aria-hidden="true">📞</div>
-                                <div>
-                                    <div className="contact-info-label">Helpline</div>
-                                    <div className="contact-info-value">1800-XXX-XXXX</div>
-                                    <div className="contact-info-note">Toll-free &middot; Mon–Fri, 9 AM–6 PM IST</div>
-                                </div>
-                            </div>
-
-                            <div className="contact-info-card">
-                                <div className="contact-info-icon" aria-hidden="true">🕐</div>
-                                <div>
-                                    <div className="contact-info-label">Working Hours</div>
-                                    <div className="contact-info-value">Mon – Fri</div>
-                                    <div className="contact-info-note">9:00 AM – 6:00 PM IST (excluding public holidays)</div>
+                                    <div className="contact-info-value">
+                                        <a href="mailto:digitalgrant.platform@gmail.com">
+                                            digitalgrant.platform@gmail.com
+                                        </a>
+                                    </div>
+                                    <div className="contact-info-note">Academic project support inbox</div>
                                 </div>
                             </div>
 
                             <div className="contact-info-card">
                                 <div className="contact-info-icon" aria-hidden="true">🏢</div>
                                 <div>
-                                    <div className="contact-info-label">Nodal Office</div>
-                                    <div className="contact-info-value">DSGP Programme Cell</div>
-                                    <div className="contact-info-note">Ministry of MSME / MoE &mdash; New Delhi</div>
+                                    <div className="contact-info-label">Project Information</div>
+                                    <div className="contact-info-value">DSGP Demonstration Platform</div>
+                                    <div className="contact-info-note">Academic project &mdash; not an official government portal</div>
                                 </div>
                             </div>
 
@@ -135,7 +121,11 @@ function Contact() {
                                 <div className="contact-info-icon" aria-hidden="true">🔧</div>
                                 <div>
                                     <div className="contact-info-label">Technical Issues</div>
-                                    <div className="contact-info-value">tech@dsgp.gov.in</div>
+                                    <div className="contact-info-value">
+                                        <a href="mailto:digitalgrant.platform@gmail.com">
+                                            digitalgrant.platform@gmail.com
+                                        </a>
+                                    </div>
                                     <div className="contact-info-note">Portal bugs &middot; Upload failures &middot; Login issues</div>
                                 </div>
                             </div>
@@ -156,26 +146,21 @@ function Contact() {
 
                             {submitted ? (
                                 <div className="contact-success" role="alert">
-                                    <div className="contact-success-icon" aria-hidden="true">✅</div>
-                                    <h3>Request Received</h3>
+                                    <div className="contact-success-icon" aria-hidden="true">ℹ️</div>
+                                    <h3>Demo Preview Only</h3>
                                     <p>
-                                        Thank you for reaching out. Your support request has been noted.
-                                        Our team will respond to your email address within 2 working days.
+                                        This support form is currently a demonstration feature.
+                                        Your message has not been sent or saved. For assistance, contact{' '}
+                                        <a href="mailto:digitalgrant.platform@gmail.com">
+                                            digitalgrant.platform@gmail.com
+                                        </a>.
                                     </p>
-                                    <div className="contact-notice contact-notice--info">
-                                        <span aria-hidden="true">ℹ️</span>
-                                        <div>
-                                            <strong>Note:</strong> The contact form submission API is currently
-                                            under development. For immediate assistance, please email{' '}
-                                            <strong>support@dsgp.gov.in</strong> or call the helpline.
-                                        </div>
-                                    </div>
                                     <button
                                         className="btn btn-secondary"
                                         onClick={handleReset}
                                         style={{ marginTop: '20px' }}
                                     >
-                                        Submit Another Request
+                                        Back to Form
                                     </button>
                                 </div>
                             ) : (
@@ -188,8 +173,11 @@ function Contact() {
                                     <div className="contact-notice contact-notice--info">
                                         <span aria-hidden="true">ℹ️</span>
                                         <div>
-                                            Form submissions are UI-only in the current DSGP phase.
-                                            For immediate support, use the email or phone number listed.
+                                            <strong>Demo Preview Only:</strong> Form submissions are UI-only
+                                            in this academic demonstration. For assistance, contact{' '}
+                                            <a href="mailto:digitalgrant.platform@gmail.com">
+                                                digitalgrant.platform@gmail.com
+                                            </a>.
                                         </div>
                                     </div>
 
@@ -339,29 +327,24 @@ function Contact() {
                         </div>
                     </section>
 
-                    {/* ── Response Times ── */}
+                    {/* ── Support Channels ── */}
                     <section className="contact-response" aria-labelledby="contact-response-title">
-                        <h2 id="contact-response-title" className="contact-section-title">Support Response Times</h2>
+                        <h2 id="contact-response-title" className="contact-section-title">Support Information</h2>
                         <div className="contact-response-grid">
                             <div className="contact-response-item">
                                 <span className="contact-response-icon" aria-hidden="true">📧</span>
                                 <span className="contact-response-channel">Email</span>
-                                <span className="contact-response-time">Within 2 working days</span>
-                            </div>
-                            <div className="contact-response-item">
-                                <span className="contact-response-icon" aria-hidden="true">📞</span>
-                                <span className="contact-response-channel">Helpline</span>
-                                <span className="contact-response-time">Immediate (during hours)</span>
+                                <span className="contact-response-time">digitalgrant.platform@gmail.com</span>
                             </div>
                             <div className="contact-response-item">
                                 <span className="contact-response-icon" aria-hidden="true">📝</span>
                                 <span className="contact-response-channel">Contact Form</span>
-                                <span className="contact-response-time">Within 2 working days</span>
+                                <span className="contact-response-time">Demo preview only (not sent)</span>
                             </div>
                             <div className="contact-response-item">
                                 <span className="contact-response-icon" aria-hidden="true">🔧</span>
                                 <span className="contact-response-channel">Technical Issues</span>
-                                <span className="contact-response-time">Within 1 working day</span>
+                                <span className="contact-response-time">Report via email</span>
                             </div>
                         </div>
                     </section>

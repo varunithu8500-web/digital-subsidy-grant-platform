@@ -138,7 +138,10 @@ function Schemes() {
         /*
          * PMEGP
          */
-        else if (schemeName === 'PMEGP') {
+        else if (
+            schemeName === 'PMEGP' ||
+            schemeName === "Prime Minister's Employment Generation Programme"
+        ) {
             fullName =
                 "Prime Minister's Employment Generation Programme";
 
@@ -307,7 +310,7 @@ function Schemes() {
                                         <span className="scheme-category">
                                             {scheme.category}
                                         </span>
-
+                                        {' '}
                                         <span className="scheme-page-target">
                                             {scheme.target}
                                         </span>
@@ -322,9 +325,11 @@ function Schemes() {
 
 
                                     {/* FULL NAME */}
-                                    <p className="scheme-full-name">
-                                        {scheme.fullName}
-                                    </p>
+                                    {scheme.fullName !== scheme.name && (
+                                        <p className="scheme-full-name">
+                                            {scheme.fullName}
+                                        </p>
+                                    )}
 
 
                                     {/* DESCRIPTION */}

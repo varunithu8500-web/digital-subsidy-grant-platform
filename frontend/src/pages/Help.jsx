@@ -61,7 +61,7 @@ function Help() {
                             <h3>Application Tracking</h3>
                             <p>
                                 Check the current status of your government
-                                scheme application using your application ID.
+                                scheme application using your Tracking Reference.
                             </p>
 
                             <Link to="/track" className="help-btn">
@@ -139,7 +139,7 @@ function Help() {
                             <div>
                                 <h3>Track Your Application</h3>
                                 <p>
-                                    Use your application ID to monitor the
+                                    Use your Tracking Reference to monitor the
                                     progress of your submission.
                                 </p>
                             </div>

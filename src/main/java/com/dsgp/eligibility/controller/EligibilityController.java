@@ -1,5 +1,6 @@
 package com.dsgp.eligibility.controller;
 
+import com.dsgp.authentication.security.OwnershipAuthorizationService;
 import com.dsgp.eligibility.dto.EligibilityCheckRequest;
 import com.dsgp.eligibility.dto.EligibilityResultResponse;
 import com.dsgp.eligibility.service.EligibilityService;
@@ -30,6 +31,7 @@ import java.util.List;
 public class EligibilityController {
 
     private final EligibilityService eligibilityService;
+    private final OwnershipAuthorizationService ownershipAuthorizationService;
 
     // ── POST /eligibility/check ─────────────────────────────────────────────
     /**
@@ -44,6 +46,8 @@ public class EligibilityController {
     public ResponseEntity<EligibilityResultResponse> checkEligibility(
             @Valid @RequestBody EligibilityCheckRequest request) {
 
+        ownershipAuthorizationService.requireEligibilityAccess(request.getBeneficiaryId());
+
         return ResponseEntity.ok(eligibilityService.checkEligibility(request));
     }
 
@@ -57,6 +61,8 @@ public class EligibilityController {
             @PathVariable Integer beneficiaryId,
             @PathVariable Long schemeId) {
 
+        ownershipAuthorizationService.requireEligibilityAccess(beneficiaryId);
+
         return ResponseEntity.ok(eligibilityService.getResult(beneficiaryId, schemeId));
     }
 
@@ -68,6 +74,8 @@ public class EligibilityController {
     @GetMapping("/beneficiary/{beneficiaryId}")
     public ResponseEntity<List<EligibilityResultResponse>> getResultsForBeneficiary(
             @PathVariable Integer beneficiaryId) {
+
+        ownershipAuthorizationService.requireEligibilityAccess(beneficiaryId);
 
         return ResponseEntity.ok(eligibilityService.getResultsForBeneficiary(beneficiaryId));
     }

@@ -1,5 +1,7 @@
 package com.dsgp.verification.controller;
 
+import com.dsgp.authentication.security.AuditIdentityService;
+import com.dsgp.authentication.security.OwnershipAuthorizationService;
 import com.dsgp.verification.dto.VerificationActionRequest;
 import com.dsgp.verification.dto.VerificationStatusResponse;
 import com.dsgp.verification.service.VerificationService;
@@ -43,6 +45,8 @@ import java.util.List;
 public class VerificationController {
 
     private final VerificationService verificationService;
+    private final OwnershipAuthorizationService ownershipAuthorizationService;
+    private final AuditIdentityService auditIdentityService;
 
     // ── Start verification ─────────────────────────────────────────────────
 
@@ -55,6 +59,9 @@ public class VerificationController {
             @PathVariable Long id,
             @Valid @RequestBody VerificationActionRequest request) {
 
+        ownershipAuthorizationService.requireOfficerDistrictAccessForApplication(id);
+        request.setPerformedBy(auditIdentityService.resolveOfficerActorIdentifier(request.getPerformedBy()));
+
         return ResponseEntity.ok(verificationService.startVerification(id, request));
     }
 
@@ -65,6 +72,7 @@ public class VerificationController {
      */
     @GetMapping("/{id}")
     public ResponseEntity<VerificationStatusResponse> getStatus(@PathVariable Long id) {
+        ownershipAuthorizationService.requireApplicationAccess(id);
         return ResponseEntity.ok(verificationService.getStatus(id));
     }
 
@@ -81,6 +89,8 @@ public class VerificationController {
     public ResponseEntity<List<VerificationCriterionResponse>> getCriteria(
             @PathVariable Long id,
             @RequestParam VerificationStage stage) {
+
+        ownershipAuthorizationService.requireOfficerDistrictAccessForApplication(id);
 
         return ResponseEntity.ok(
                 verificationService.getCriteria(id, stage)
@@ -99,6 +109,9 @@ public class VerificationController {
             @PathVariable Long criterionId,
             @Valid @RequestBody VerificationCriterionUpdateRequest request) {
 
+        ownershipAuthorizationService.requireOfficerDistrictAccessForApplication(id);
+        request.setPerformedBy(auditIdentityService.resolveOfficerActorIdentifier(request.getPerformedBy()));
+
         return ResponseEntity.ok(
                 verificationService.updateCriterion(id, criterionId, request)
         );
@@ -114,6 +127,9 @@ public class VerificationController {
             @PathVariable Long id,
             @Valid @RequestBody VerificationActionRequest request) {
 
+        ownershipAuthorizationService.requireOfficerDistrictAccessForApplication(id);
+        request.setPerformedBy(auditIdentityService.resolveOfficerActorIdentifier(request.getPerformedBy()));
+
         return ResponseEntity.ok(verificationService.approveAtField(id, request));
     }
 
@@ -125,6 +141,9 @@ public class VerificationController {
             @PathVariable Long id,
             @Valid @RequestBody VerificationActionRequest request) {
 
+        ownershipAuthorizationService.requireOfficerDistrictAccessForApplication(id);
+        request.setPerformedBy(auditIdentityService.resolveOfficerActorIdentifier(request.getPerformedBy()));
+
         return ResponseEntity.ok(verificationService.rejectAtField(id, request));
     }
 
@@ -135,6 +154,9 @@ public class VerificationController {
     public ResponseEntity<VerificationStatusResponse> escalate(
             @PathVariable Long id,
             @Valid @RequestBody VerificationActionRequest request) {
+
+        ownershipAuthorizationService.requireOfficerDistrictAccessForApplication(id);
+        request.setPerformedBy(auditIdentityService.resolveOfficerActorIdentifier(request.getPerformedBy()));
 
         return ResponseEntity.ok(verificationService.escalateAtField(id, request));
     }
@@ -148,6 +170,9 @@ public class VerificationController {
             @PathVariable Long id,
             @Valid @RequestBody VerificationActionRequest request) {
 
+        ownershipAuthorizationService.requireOfficerDistrictAccessForApplication(id);
+        request.setPerformedBy(auditIdentityService.resolveOfficerActorIdentifier(request.getPerformedBy()));
+
         return ResponseEntity.ok(verificationService.requestCorrection(id, request));
     }
 
@@ -158,6 +183,9 @@ public class VerificationController {
     public ResponseEntity<VerificationStatusResponse> resubmit(
             @PathVariable Long id,
             @Valid @RequestBody VerificationActionRequest request) {
+
+        ownershipAuthorizationService.requireApplicationOwnerOnly(id);
+        request.setPerformedBy(auditIdentityService.resolveActorIdentifier(request.getPerformedBy()));
 
         return ResponseEntity.ok(verificationService.resubmitByBeneficiary(id, request));
     }
@@ -172,6 +200,9 @@ public class VerificationController {
             @PathVariable Long id,
             @Valid @RequestBody VerificationActionRequest request) {
 
+        ownershipAuthorizationService.requireOfficerDistrictAccessForApplication(id);
+        request.setPerformedBy(auditIdentityService.resolveOfficerActorIdentifier(request.getPerformedBy()));
+
         return ResponseEntity.ok(verificationService.approveAtDistrict(id, request));
     }
 
@@ -182,6 +213,9 @@ public class VerificationController {
     public ResponseEntity<VerificationStatusResponse> districtReject(
             @PathVariable Long id,
             @Valid @RequestBody VerificationActionRequest request) {
+
+        ownershipAuthorizationService.requireOfficerDistrictAccessForApplication(id);
+        request.setPerformedBy(auditIdentityService.resolveOfficerActorIdentifier(request.getPerformedBy()));
 
         return ResponseEntity.ok(verificationService.rejectAtDistrict(id, request));
     }
@@ -196,6 +230,8 @@ public class VerificationController {
             @PathVariable Long id,
             @Valid @RequestBody VerificationActionRequest request) {
 
+        request.setPerformedBy(auditIdentityService.resolveOfficerActorIdentifier(request.getPerformedBy()));
+
         return ResponseEntity.ok(verificationService.approveAtFinance(id, request));
     }
 
@@ -206,6 +242,8 @@ public class VerificationController {
     public ResponseEntity<VerificationStatusResponse> financeReject(
             @PathVariable Long id,
             @Valid @RequestBody VerificationActionRequest request) {
+
+        request.setPerformedBy(auditIdentityService.resolveOfficerActorIdentifier(request.getPerformedBy()));
 
         return ResponseEntity.ok(verificationService.rejectAtFinance(id, request));
     }

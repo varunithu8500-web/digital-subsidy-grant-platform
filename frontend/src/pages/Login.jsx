@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { API_BASE_URL as API, authFetch, setBeneficiaryToken } from '../services/api';
 import './Login.css';
-
-const API = 'http://localhost:8080/api/v1';
 
 function Login({ onLogin }) {
     const navigate = useNavigate();
@@ -121,6 +120,10 @@ function Login({ onLogin }) {
                 return;
             }
 
+            if (data.token) {
+                setBeneficiaryToken(data.token, data.expiresIn);
+            }
+
             // OTP verified — fetch beneficiary details then grant session
             // The verify endpoint returns OtpVerifyResponse (success, message).
             // We need beneficiaryId/name; fetch them by email via a second lookup,
@@ -166,8 +169,10 @@ function Login({ onLogin }) {
     // navigate.  Throws if the lookup fails so the OTP step shows an error
     // instead of granting a session with an empty beneficiaryId.
     const finaliseSession = async () => {
-        const profResp = await fetch(
-            `${API}/beneficiaries/by-email?email=${encodeURIComponent(otpEmail)}`
+        const profResp = await authFetch(
+            `${API}/beneficiaries/by-email?email=${encodeURIComponent(otpEmail)}`,
+            {},
+            'beneficiary'
         );
 
         if (!profResp.ok) {
@@ -200,8 +205,11 @@ function Login({ onLogin }) {
         navigate('/dashboard');
     };
 
-    // Immediate-success path (legacy accounts)
+    // Immediate-success path (trusted OTP window)
     const grantSession = (data) => {
+        if (data.token) {
+            setBeneficiaryToken(data.token, data.expiresIn);
+        }
         sessionStorage.setItem('beneficiaryId', data.beneficiaryId ?? '');
         sessionStorage.setItem('beneficiaryName', data.name ?? '');
         sessionStorage.setItem('isLoggedIn', 'true');

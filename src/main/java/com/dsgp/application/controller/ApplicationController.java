@@ -6,6 +6,8 @@ import com.dsgp.application.entity.SchemeApplication;
 import com.dsgp.application.service.ApplicationService;
 import com.dsgp.application.service.SchemeApplicationService;
 import com.dsgp.audit.service.AuditLogService;
+import com.dsgp.authentication.security.AuditIdentityService;
+import com.dsgp.authentication.security.OwnershipAuthorizationService;
 import com.dsgp.beneficiary.dto.DocumentResponse;
 import com.dsgp.beneficiary.service.BeneficiaryService;
 import com.dsgp.eligibility.entity.EligibilityResult;
@@ -40,6 +42,8 @@ public class ApplicationController {
     private final SchemeApplicationService schemeApplicationService;
     private final EligibilityResultRepository eligibilityResultRepository;
     private final BeneficiaryService beneficiaryService;
+    private final OwnershipAuthorizationService ownershipAuthorizationService;
+    private final AuditIdentityService auditIdentityService;
 
     /*
      * AuditLogService is optional here because existing controller tests
@@ -57,6 +61,8 @@ public class ApplicationController {
             @Valid @RequestBody ApplicationRequest request,
             @RequestParam(required = false) Long officerId) {
 
+        ownershipAuthorizationService.requireSelfOrAdmin(request.getBeneficiaryId());
+
         ApplicationResponse response =
                 applicationService.submitApplication(request);
 
@@ -66,10 +72,12 @@ public class ApplicationController {
          * This keeps the existing application submission API working while
          * allowing officer actions to be logged when officerId is available.
          */
-        if (officerId != null && auditLogService != null) {
+        Long resolvedOfficerId = auditIdentityService.resolveOfficerId(officerId);
+
+        if (resolvedOfficerId != null && auditLogService != null) {
 
             auditLogService.createAuditLog(
-                    officerId,
+                    resolvedOfficerId,
                     "APPLICATION_SUBMITTED",
                     "APPLICATION",
                     response.getApplicationId(),
@@ -88,6 +96,8 @@ public class ApplicationController {
     public ResponseEntity<ApplicationResponse> getApplicationById(
             @PathVariable Long applicationId) {
 
+        ownershipAuthorizationService.requireApplicationAccess(applicationId);
+
         SchemeApplication application =
                 schemeApplicationService.getApplicationById(applicationId);
 
@@ -100,6 +110,7 @@ public class ApplicationController {
 
         ApplicationResponse response = ApplicationResponse.builder()
                 .applicationId(application.getId())
+                .trackingReference(application.getTrackingReference())
                 .beneficiaryId(application.getBeneficiary().getId())
                 .beneficiaryName(application.getBeneficiary().getFullName())
                 .schemeId(application.getScheme().getId())
@@ -125,6 +136,8 @@ public class ApplicationController {
     public ResponseEntity<List<ApplicationResponse>> getApplicationsByBeneficiary(
             @PathVariable Integer beneficiaryId) {
 
+        ownershipAuthorizationService.requireBeneficiaryReviewAccess(beneficiaryId);
+
         return ResponseEntity.ok(
                 applicationService.getApplicationsByBeneficiary(beneficiaryId)
         );
@@ -140,18 +153,19 @@ public class ApplicationController {
     public ResponseEntity<List<ApplicationResponse>> getApplicationsByStatus(
             @RequestParam(required = false) String status) {
 
-        if (status != null && !status.isBlank()) {
+        List<ApplicationResponse> responses = (status != null && !status.isBlank())
+                ? applicationService.getApplicationsByStatus(status.toUpperCase())
+                : applicationService.getAllApplications();
 
-            return ResponseEntity.ok(
-                    applicationService.getApplicationsByStatus(
-                            status.toUpperCase()
-                    )
-            );
+        var allowedIds = ownershipAuthorizationService.resolveAllowedApplicationIdsForCurrentOfficer(status);
+        if (allowedIds.isPresent()) {
+            var idSet = allowedIds.get();
+            responses = responses.stream()
+                    .filter(r -> idSet.contains(r.getApplicationId()))
+                    .toList();
         }
 
-        return ResponseEntity.ok(
-                applicationService.getAllApplications()
-        );
+        return ResponseEntity.ok(responses);
     }
 
     // ── GET /applications/all ───────────────────────────────────────────────
@@ -163,9 +177,17 @@ public class ApplicationController {
     @GetMapping("/all")
     public ResponseEntity<List<ApplicationResponse>> getAllApplications() {
 
-        return ResponseEntity.ok(
-                applicationService.getAllApplications()
-        );
+        List<ApplicationResponse> responses = applicationService.getAllApplications();
+
+        var allowedIds = ownershipAuthorizationService.resolveAllowedApplicationIdsForCurrentOfficer(null);
+        if (allowedIds.isPresent()) {
+            var idSet = allowedIds.get();
+            responses = responses.stream()
+                    .filter(r -> idSet.contains(r.getApplicationId()))
+                    .toList();
+        }
+
+        return ResponseEntity.ok(responses);
     }
 
     // ── GET /applications/{applicationId}/documents ──────────────────────────
@@ -180,6 +202,8 @@ public class ApplicationController {
     @GetMapping("/{applicationId}/documents")
     public ResponseEntity<List<DocumentResponse>> getApplicationDocuments(
             @PathVariable Long applicationId) {
+
+        ownershipAuthorizationService.requireApplicationAccess(applicationId);
 
         SchemeApplication application =
                 schemeApplicationService.getApplicationById(applicationId);

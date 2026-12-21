@@ -6,6 +6,7 @@ import com.dsgp.authentication.dto.OfficerLoginRequest;
 import com.dsgp.authentication.dto.OfficerLoginResponse;
 import com.dsgp.authentication.entity.Officer;
 import com.dsgp.authentication.repository.OfficerRepository;
+import com.dsgp.authentication.security.JwtService;
 import com.dsgp.beneficiary.entity.Beneficiary;
 import com.dsgp.beneficiary.repository.BeneficiaryRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -23,19 +24,22 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final OfficerOtpService officerOtpService;
     private final EmailOtpService emailOtpService;
+    private final JwtService jwtService;
 
     public AuthServiceImpl(
             BeneficiaryRepository beneficiaryRepository,
             OfficerRepository officerRepository,
             PasswordEncoder passwordEncoder,
             OfficerOtpService officerOtpService,
-            EmailOtpService emailOtpService) {
+            EmailOtpService emailOtpService,
+            JwtService jwtService) {
 
         this.beneficiaryRepository = beneficiaryRepository;
         this.officerRepository = officerRepository;
         this.passwordEncoder = passwordEncoder;
         this.officerOtpService = officerOtpService;
         this.emailOtpService = emailOtpService;
+        this.jwtService = jwtService;
     }
 
     // ── Beneficiary login ─────────────────────────────────────────────────────
@@ -72,36 +76,15 @@ public class AuthServiceImpl implements AuthService {
             );
         }
 
-        // ── Email-verification guard for newly registered accounts ────────────
-        //
-        // New accounts that have not verified their email have:
-        // emailVerified = false AND otpCode != null
-        //
-        // These accounts must verify their email before logging in.
-        if (!beneficiary.isEmailVerified()
-                && beneficiary.getOtpCode() != null) {
+        // ── Email-verification guard (blocks all unverified accounts) ──────────
+        if (!beneficiary.isEmailVerified()) {
 
             return new LoginResponse(
                     false,
                     "Please verify your email before logging in. "
-                            + "Check your inbox for the verification code.",
+                            + "Check your inbox or request a new verification code.",
                     null,
                     null,
-                    false,
-                    null
-            );
-        }
-
-        // ── Legacy accounts ───────────────────────────────────────────────────
-        //
-        // Preserve the existing backward-compatible behavior.
-        if (!beneficiary.isEmailVerified()) {
-
-            return new LoginResponse(
-                    true,
-                    "Login successful",
-                    beneficiary.getId(),
-                    beneficiary.getFullName(),
                     false,
                     null
             );
@@ -124,7 +107,10 @@ public class AuthServiceImpl implements AuthService {
                     beneficiary.getId(),
                     beneficiary.getFullName(),
                     false,
-                    null
+                    null,
+                    jwtService.generateBeneficiaryToken(beneficiary),
+                    "Bearer",
+                    jwtService.getExpirationSeconds()
             );
         }
 
@@ -219,7 +205,10 @@ public class AuthServiceImpl implements AuthService {
                     officer.getFullName(),
                     officer.getRole(),
                     officer.getDistrict(),
-                    false
+                    false,
+                    jwtService.generateOfficerToken(officer),
+                    "Bearer",
+                    jwtService.getExpirationSeconds()
             );
         }
 
@@ -244,14 +233,15 @@ public class AuthServiceImpl implements AuthService {
         }
 
         // Password is correct, but OTP verification is still required.
+        // Do not disclose officer username, name, role, or district before OTP succeeds.
         return new OfficerLoginResponse(
                 true,
                 "Password verified. Please enter the OTP sent to your registered email.",
                 officer.getId(),
-                officer.getUsername(),
-                officer.getFullName(),
-                officer.getRole(),
-                officer.getDistrict(),
+                null,
+                null,
+                null,
+                null,
                 true
         );
     }

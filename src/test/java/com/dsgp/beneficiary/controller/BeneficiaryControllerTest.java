@@ -9,6 +9,9 @@ import com.dsgp.beneficiary.entity.RegistrationStatus;
 import com.dsgp.beneficiary.exception.BeneficiaryNotFoundException;
 import com.dsgp.beneficiary.exception.DuplicateAadhaarException;
 import com.dsgp.beneficiary.exception.DuplicateMobileException;
+import com.dsgp.authentication.security.JwtService;
+import com.dsgp.authentication.security.AuditIdentityService;
+import com.dsgp.authentication.security.OwnershipAuthorizationService;
 import com.dsgp.beneficiary.security.SecurityConfig;
 import com.dsgp.beneficiary.service.BeneficiaryService;
 import com.dsgp.config.ApiErrorResponse;
@@ -55,7 +58,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * </ul>
  */
 @WebMvcTest(BeneficiaryController.class)
-@Import({SecurityConfig.class, GlobalExceptionHandler.class, ApiErrorResponse.class})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class, ApiErrorResponse.class, AuditIdentityService.class})
 @ActiveProfiles("test")
 @WithMockUser
 @DisplayName("BeneficiaryController")
@@ -66,6 +69,12 @@ class BeneficiaryControllerTest {
 
     @MockBean
     private BeneficiaryService beneficiaryService;
+
+    @MockBean
+    private JwtService jwtService;
+
+    @MockBean
+    private OwnershipAuthorizationService ownershipAuthorizationService;
 
     private ObjectMapper objectMapper;
 

@@ -769,6 +769,180 @@ class EligibilityScoringEngineTest {
     }
 
     // ========================================================================
+    // SCHEME NAME ALIAS MATCHING
+    // ========================================================================
+
+    @Nested
+    @DisplayName("SchemeNameAliases")
+    class SchemeNameAliases {
+
+        @Test
+        @DisplayName("PM-KISAN live and seed aliases select PmKisanEligibilityRule")
+        void pmKisanAliases() {
+            for (String alias : new String[]{
+                    "PM-KISAN",
+                    "PM-KISAN Samman Nidhi",
+                    "  pm-kisan   samman   nidhi  ",
+                    "Pradhan Mantri Kisan Samman Nidhi"
+            }) {
+                Scheme scheme = copyScheme(pmKisan, alias);
+                EligibilityResultResponse response = check(beneficiary, scheme);
+                assertThat(response.getEligibilityStatus()).isEqualTo(EligibilityStatus.ELIGIBLE);
+                assertThat(response.getCriteria()).containsKey("landCheck");
+                assertThat(response.getTotalScore()).isEqualTo(100);
+            }
+        }
+
+        @Test
+        @DisplayName("NSP live and alias names select NspEligibilityRule")
+        void nspAliases() {
+            Beneficiary student = Beneficiary.builder()
+                    .id(202)
+                    .fullName("Test Student")
+                    .age(20)
+                    .occupation("Student")
+                    .annualIncome(new BigDecimal("100000"))
+                    .category(Category.OBC)
+                    .identityVerified(true)
+                    .build();
+
+            for (String alias : new String[]{
+                    "NSP",
+                    "National Scholarship Portal",
+                    "National Scholarship Portal (NSP)",
+                    "  national   scholarship   portal  "
+            }) {
+                Scheme scheme = copyScheme(nsp, alias);
+                EligibilityResultResponse response = check(student, scheme);
+                assertThat(response.getEligibilityStatus()).isEqualTo(EligibilityStatus.ELIGIBLE);
+                assertThat(response.getCriteria()).doesNotContainKey("landCheck");
+                assertThat(response.getTotalScore()).isEqualTo(97);
+            }
+        }
+
+        @Test
+        @DisplayName("National Scholarship Portal enforces NSP negative and boundary rules")
+        void nspBoundaryAndNegative() {
+            Scheme portalScheme = copyScheme(nsp, "National Scholarship Portal");
+
+            Beneficiary boundaryStudent = Beneficiary.builder()
+                    .id(203)
+                    .age(30)
+                    .occupation("Student")
+                    .annualIncome(new BigDecimal("250000"))
+                    .category(Category.GENERAL)
+                    .identityVerified(true)
+                    .build();
+            EligibilityResultResponse boundaryResult = check(boundaryStudent, portalScheme);
+            assertThat(boundaryResult.getEligibilityStatus()).isEqualTo(EligibilityStatus.ELIGIBLE);
+            assertThat(boundaryResult.getTotalScore()).isEqualTo(70);
+
+            Beneficiary overIncome = Beneficiary.builder()
+                    .id(204)
+                    .age(20)
+                    .occupation("Student")
+                    .annualIncome(new BigDecimal("250001"))
+                    .category(Category.GENERAL)
+                    .identityVerified(true)
+                    .build();
+            EligibilityResultResponse overIncomeResult = check(overIncome, portalScheme);
+            assertThat(overIncomeResult.getEligibilityStatus()).isEqualTo(EligibilityStatus.INELIGIBLE);
+        }
+
+        @Test
+        @DisplayName("PMEGP live and seed names select PmegpEligibilityRule")
+        void pmegpAliases() {
+            Beneficiary entrepreneur = Beneficiary.builder()
+                    .id(303)
+                    .age(25)
+                    .occupation("Entrepreneur")
+                    .annualIncome(new BigDecimal("200000"))
+                    .category(Category.OBC)
+                    .identityVerified(true)
+                    .build();
+
+            for (String alias : new String[]{
+                    "PMEGP",
+                    "Prime Minister's Employment Generation Programme",
+                    "  prime minister's   employment generation programme  "
+            }) {
+                Scheme scheme = copyScheme(pmegp, alias);
+                EligibilityResultResponse response = check(entrepreneur, scheme);
+                assertThat(response.getEligibilityStatus()).isEqualTo(EligibilityStatus.ELIGIBLE);
+                assertThat(response.getCriteria()).doesNotContainKey("landCheck");
+                assertThat(response.getTotalScore()).isEqualTo(100);
+            }
+        }
+
+        @Test
+        @DisplayName("Prime Minister's Employment Generation Programme enforces boundary rules")
+        void pmegpSeedBoundaryAndNegative() {
+            Scheme seedScheme = copyScheme(pmegp, "Prime Minister's Employment Generation Programme");
+
+            Beneficiary boundaryApplicant = Beneficiary.builder()
+                    .id(304)
+                    .age(55)
+                    .occupation("Artisan")
+                    .annualIncome(new BigDecimal("800000"))
+                    .category(Category.GENERAL)
+                    .identityVerified(true)
+                    .build();
+            EligibilityResultResponse boundaryResult = check(boundaryApplicant, seedScheme);
+            assertThat(boundaryResult.getEligibilityStatus()).isEqualTo(EligibilityStatus.ELIGIBLE);
+            assertThat(boundaryResult.getTotalScore()).isEqualTo(70);
+
+            Beneficiary overAge = Beneficiary.builder()
+                    .id(305)
+                    .age(56)
+                    .occupation("Artisan")
+                    .annualIncome(new BigDecimal("200000"))
+                    .category(Category.GENERAL)
+                    .identityVerified(true)
+                    .build();
+            EligibilityResultResponse overAgeResult = check(overAge, seedScheme);
+            assertThat(overAgeResult.getEligibilityStatus()).isEqualTo(EligibilityStatus.INELIGIBLE);
+        }
+
+        @Test
+        @DisplayName("Unrelated and substring-trap scheme names are rejected")
+        void rejectsUnknownAndSubstringTraps() {
+            for (String invalid : new String[]{
+                    "Unknown Scheme",
+                    "Transport Subsidy",
+                    "PM-KISAN2",
+                    "NSPX",
+                    "PMEGP-TEST"
+            }) {
+                Scheme badScheme = copyScheme(nsp, invalid);
+                given(beneficiaryRepository.findById(beneficiary.getId()))
+                        .willReturn(Optional.of(beneficiary));
+                given(schemeRepository.findById(badScheme.getId()))
+                        .willReturn(Optional.of(badScheme));
+
+                assertThatThrownBy(() -> engine.checkEligibility(
+                        createRequest(beneficiary.getId(), badScheme.getId())))
+                        .isInstanceOf(EligibilityCheckException.class)
+                        .hasMessageContaining("Unsupported scheme");
+            }
+        }
+
+        private Scheme copyScheme(Scheme source, String name) {
+            Scheme copy = new Scheme();
+            copy.setId(source.getId());
+            copy.setSchemeName(name);
+            copy.setMinAge(source.getMinAge());
+            copy.setMaxAge(source.getMaxAge());
+            copy.setMaxAnnualIncome(source.getMaxAnnualIncome());
+            copy.setMaxLandHolding(source.getMaxLandHolding());
+            copy.setRequiredCategory(source.getRequiredCategory());
+            copy.setRequiredOccupation(source.getRequiredOccupation());
+            copy.setGrantAmount(source.getGrantAmount());
+            copy.setActive(source.getActive());
+            return copy;
+        }
+    }
+
+    // ========================================================================
     // TEST HELPERS
     // ========================================================================
 

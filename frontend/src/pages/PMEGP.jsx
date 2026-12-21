@@ -22,6 +22,10 @@ function PMEGP() {
             value: 'Credit-linked Subsidy'
         },
         {
+            label: 'Financial Assistance',
+            value: 'Up to ₹17,50,000'
+        },
+        {
             label: 'Implementation',
             value: 'KVIC / DIC / Banks'
         }

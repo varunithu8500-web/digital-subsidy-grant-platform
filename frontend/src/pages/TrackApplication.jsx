@@ -1,31 +1,54 @@
 import { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { authFetch, getBeneficiaryToken } from '../services/api';
 import './TrackApplication.css';
 
-// ── Status display helpers ────────────────────────────────────────────────────
+// ── Status & stage display helpers ────────────────────────────────────────────
 
 const STATUS_LABELS = {
-    PENDING:           'Submitted — Awaiting Review',
-    UNDER_REVIEW:      'Under Field Officer Review',
-    FIELD_APPROVED:    'Field Approved — Awaiting Finance',
-    ESCALATED:         'Escalated to District Officer',
-    DISTRICT_APPROVED: 'District Approved — Awaiting Finance',
-    APPROVED:          'Approved ✓',
-    REJECTED:          'Rejected',
+    PENDING:             'Submitted — Awaiting Review',
+    UNDER_REVIEW:        'Under Field Officer Review',
+    CORRECTION_REQUIRED: 'Correction Required',
+    FIELD_APPROVED:      'Field Approved — Awaiting Next Review',
+    ESCALATED:           'Escalated to District Officer',
+    DISTRICT_REVIEW:     'Under District Officer Review',
+    DISTRICT_APPROVED:   'District Approved — Awaiting Finance',
+    APPROVED:            'Approved ✓',
+    REJECTED:            'Rejected',
+};
+
+const STAGE_LABELS = {
+    SUBMITTED:           'Submitted',
+    FIELD_REVIEW:        'Field Verification',
+    CORRECTION_REQUIRED: 'Correction Required',
+    DISTRICT_REVIEW:     'District Review',
+    FINANCE_REVIEW:      'Finance Review',
+    APPROVED:            'Approved',
+    REJECTED:            'Rejected',
+    IN_PROGRESS:         'In Progress',
 };
 
 const STATUS_CLASS = {
-    PENDING:           'status-badge status-pending',
-    UNDER_REVIEW:      'status-badge status-review',
-    FIELD_APPROVED:    'status-badge status-field',
-    ESCALATED:         'status-badge status-escalated',
-    DISTRICT_APPROVED: 'status-badge status-district',
-    APPROVED:          'status-badge status-approved',
-    REJECTED:          'status-badge status-rejected',
+    PENDING:             'status-badge status-pending',
+    UNDER_REVIEW:        'status-badge status-review',
+    CORRECTION_REQUIRED: 'status-badge status-escalated',
+    FIELD_APPROVED:      'status-badge status-field',
+    ESCALATED:           'status-badge status-escalated',
+    DISTRICT_REVIEW:     'status-badge status-escalated',
+    DISTRICT_APPROVED:   'status-badge status-district',
+    APPROVED:            'status-badge status-approved',
+    REJECTED:            'status-badge status-rejected',
 };
 
-function statusLabel(raw)  { return STATUS_LABELS[raw]  || raw; }
-function statusClass(raw)  { return STATUS_CLASS[raw]   || 'status-badge'; }
+const TRACKING_REF_PATTERN = /^DSGP(?:-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}){7}$/;
+
+function statusLabel(raw)  { return STATUS_LABELS[raw] || raw; }
+function stageLabel(raw)   { return STAGE_LABELS[raw]  || raw || 'In Progress'; }
+function statusClass(raw)  { return STATUS_CLASS[raw]  || 'status-badge'; }
+
+function normalizeTrackingReference(value) {
+    return String(value || '').trim().toUpperCase();
+}
 
 function formatDate(iso) {
     if (!iso) return '—';
@@ -38,7 +61,6 @@ function formatDate(iso) {
     });
 }
 
-// Date-only (no time) — used for the reapply-after display
 function formatDateOnly(iso) {
     if (!iso) return '—';
     return new Date(iso).toLocaleDateString('en-IN', {
@@ -60,121 +82,95 @@ function formatCurrency(amount) {
 function TrackApplication() {
 
     const [searchParams] = useSearchParams();
+    const isAuthenticatedBeneficiary = Boolean(getBeneficiaryToken());
 
-    const [applicationId, setApplicationId] = useState(
-        searchParams.get('applicationId') || ''
-    );
+    const initialInput =
+        searchParams.get('reference') ||
+        (isAuthenticatedBeneficiary ? (searchParams.get('applicationId') || '') : '');
 
+    const [trackingInput, setTrackingInput] = useState(initialInput);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
-    const [appData, setAppData] = useState(null);
+    const [publicData, setPublicData] = useState(null);
+    const [detailedData, setDetailedData] = useState(null);
 
-    useEffect(() => {
+    const fetchPublicTracking = async (rawReference) => {
+        const normalized = normalizeTrackingReference(rawReference);
 
-        const idFromUrl = searchParams.get('applicationId');
-
-        if (!idFromUrl) {
-            return;
-        }
-
-        const trackApplication = async () => {
-
-            setLoading(true);
-            setError(null);
-
-            try {
-
-                const res = await fetch(
-                    `/api/v1/verification/applications/${idFromUrl}`
-                );
-
-                if (res.status === 404) {
-
-                    setError(
-                        `No application found with ID ${idFromUrl}.`
-                    );
-
-                    return;
-                }
-
-                if (!res.ok) {
-
-                    const body = await res.json().catch(() => null);
-
-                    setError(
-                        body?.message ||
-                        `Server error (${res.status}). Please try again later.`
-                    );
-
-                    return;
-                }
-
-                const data = await res.json();
-
-                setAppData(data);
-
-            } catch (err) {
-
-                console.error('Tracking error:', err);
-
-                setError(
-                    'Unable to reach the server. Please check your connection.'
-                );
-
-            } finally {
-
-                setLoading(false);
-
-            }
-
-        };
-
-        trackApplication();
-
-    }, [searchParams]);
-
-
-
-
-    // ── Form submission ───────────────────────────────────────────────────────
-
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-
-        const trimmed = applicationId.trim();
-
-        if (!trimmed) {
-            setError('Please enter your Application ID.');
-            setAppData(null);
-            return;
-        }
-
-        if (!/^\d+$/.test(trimmed)) {
-            setError('Application ID must be a number (e.g. 42).');
-            setAppData(null);
+        if (!TRACKING_REF_PATTERN.test(normalized)) {
+            setError(
+                'Please enter a valid Tracking Reference (format: DSGP-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX).'
+            );
+            setPublicData(null);
+            setDetailedData(null);
             return;
         }
 
         setLoading(true);
         setError(null);
-        setAppData(null);
+        setPublicData(null);
+        setDetailedData(null);
 
         try {
-            /*
-             * Calls:  GET /api/v1/verification/applications/{id}
-             * Returns: VerificationStatusResponse
-             *   applicationId, beneficiaryId, beneficiaryName,
-             *   schemeId, schemeName, applicationStatus,
-             *   applicationDate, history[]
-             *
-             * This endpoint is served by VerificationController and is the
-             * canonical source of truth for an application's current state
-             * plus its full verification audit trail.
-             */
-            const res = await fetch(`/api/v1/verification/applications/${trimmed}`);
+            const res = await fetch(
+                `/api/v1/public/tracking/${encodeURIComponent(normalized)}`
+            );
+
+            if (res.status === 404) {
+                setError(
+                    'No application found for that tracking reference. Please check the reference and try again.'
+                );
+                return;
+            }
+
+            if (!res.ok) {
+                const body = await res.json().catch(() => null);
+                setError(
+                    body?.message ||
+                    `Server error (${res.status}). Please try again later.`
+                );
+                return;
+            }
+
+            const data = await res.json();
+            setPublicData(data);
+        } catch (err) {
+            console.error('Public tracking error:', err);
+            setError('Unable to reach the server. Please check your connection and try again.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const fetchDetailedTracking = async (rawId) => {
+        const trimmed = String(rawId || '').trim();
+
+        if (!/^\d+$/.test(trimmed)) {
+            setError('Application ID must be a number (e.g. 42).');
+            setPublicData(null);
+            setDetailedData(null);
+            return;
+        }
+
+        setLoading(true);
+        setError(null);
+        setPublicData(null);
+        setDetailedData(null);
+
+        try {
+            const res = await authFetch(
+                `/api/v1/verification/applications/${encodeURIComponent(trimmed)}`,
+                {},
+                'beneficiary'
+            );
 
             if (res.status === 404) {
                 setError(`No application found with ID ${trimmed}. Please check your ID and try again.`);
+                return;
+            }
+
+            if (res.status === 403) {
+                setError('You do not have permission to view this application.');
                 return;
             }
 
@@ -185,13 +181,67 @@ function TrackApplication() {
             }
 
             const data = await res.json();
-            setAppData(data);
-
+            setDetailedData(data);
         } catch (err) {
+            console.error('Detailed tracking error:', err);
             setError('Unable to reach the server. Please check your connection and try again.');
         } finally {
             setLoading(false);
         }
+    };
+
+    useEffect(() => {
+        const refFromUrl = searchParams.get('reference');
+        const idFromUrl = searchParams.get('applicationId');
+
+        if (refFromUrl) {
+            setTrackingInput(refFromUrl);
+            fetchPublicTracking(refFromUrl);
+            return;
+        }
+
+        if (idFromUrl) {
+            if (isAuthenticatedBeneficiary) {
+                setTrackingInput(idFromUrl);
+                fetchDetailedTracking(idFromUrl);
+            } else {
+                setPublicData(null);
+                setDetailedData(null);
+                setError(
+                    'Please sign in to view full details by Application ID, or enter your Tracking Reference above.'
+                );
+            }
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [searchParams, isAuthenticatedBeneficiary]);
+
+    // ── Form submission ───────────────────────────────────────────────────────
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+
+        const trimmed = trackingInput.trim();
+
+        if (!trimmed) {
+            setError(
+                isAuthenticatedBeneficiary
+                    ? 'Please enter your Tracking Reference or Application ID.'
+                    : 'Please enter your Tracking Reference.'
+            );
+            setPublicData(null);
+            setDetailedData(null);
+            return;
+        }
+
+        // Logged-in beneficiaries may look up their own application by numeric ID
+        if (isAuthenticatedBeneficiary && /^\d+$/.test(trimmed)) {
+            await fetchDetailedTracking(trimmed);
+            return;
+        }
+
+        // Unauthenticated visitors (and anyone entering a DSGP-... reference)
+        // always use the non-PII public tracking endpoint.
+        await fetchPublicTracking(trimmed);
     };
 
     // ── Render ────────────────────────────────────────────────────────────────
@@ -204,8 +254,9 @@ function TrackApplication() {
                 <div className="track-container">
                     <h1>Track Your Application</h1>
                     <p>
-                        Enter your application ID below to check the
-                        current status of your government scheme application.
+                        {isAuthenticatedBeneficiary
+                            ? 'Enter your Tracking Reference for a quick status check, or your Application ID to view full details.'
+                            : 'Enter your Tracking Reference below to check the current status of your government scheme application.'}
                     </p>
                 </div>
             </section>
@@ -219,8 +270,9 @@ function TrackApplication() {
                         <div className="track-card-header">
                             <h2>Application Status</h2>
                             <p>
-                                Enter the numeric Application ID provided to you
-                                after submitting your application.
+                                {isAuthenticatedBeneficiary
+                                    ? 'You are signed in. Enter a numeric Application ID for full history or a DSGP tracking reference for summary status.'
+                                    : 'Enter the opaque Tracking Reference shown on your application card in My Applications.'}
                             </p>
                         </div>
 
@@ -229,17 +281,27 @@ function TrackApplication() {
                         <form className="track-form" onSubmit={handleSubmit}>
 
                             <div className="track-form-group">
-                                <label htmlFor="applicationId">
-                                    Application ID
+                                <label htmlFor="trackingInput">
+                                    {isAuthenticatedBeneficiary
+                                        ? 'Tracking Reference or Application ID'
+                                        : 'Tracking Reference'}
                                 </label>
                                 <input
-                                    id="applicationId"
+                                    id="trackingInput"
                                     type="text"
-                                    inputMode="numeric"
-                                    value={applicationId}
-                                    onChange={(e) => setApplicationId(e.target.value)}
-                                    placeholder="e.g. 42"
-                                    aria-label="Application ID"
+                                    inputMode="text"
+                                    value={trackingInput}
+                                    onChange={(e) => setTrackingInput(e.target.value)}
+                                    placeholder={
+                                        isAuthenticatedBeneficiary
+                                            ? 'e.g. DSGP-XXXX-... or 42'
+                                            : 'e.g. DSGP-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX'
+                                    }
+                                    aria-label={
+                                        isAuthenticatedBeneficiary
+                                            ? 'Tracking Reference or Application ID'
+                                            : 'Tracking Reference'
+                                    }
                                     disabled={loading}
                                 />
                             </div>
@@ -260,7 +322,7 @@ function TrackApplication() {
                             <div className="track-result" style={{ textAlign: 'center', padding: 'var(--spacing-xl)' }}>
                                 <div className="track-spinner" aria-label="Loading" />
                                 <p style={{ marginTop: 'var(--spacing-md)', color: 'var(--color-text-secondary)' }}>
-                                    Fetching application details…
+                                    Fetching application status…
                                 </p>
                             </div>
                         )}
@@ -271,66 +333,149 @@ function TrackApplication() {
                             <div className="track-result error" role="alert">
                                 <h3>Unable to Track Application</h3>
                                 <p>{error}</p>
+                                {!isAuthenticatedBeneficiary && searchParams.get('applicationId') && (
+                                    <p style={{ marginTop: '0.5rem' }}>
+                                        <Link to="/login">Sign in to your account</Link> to view detailed application information.
+                                    </p>
+                                )}
                             </div>
                         )}
 
 
-                        {/* Application detail panel */}
-                        {!loading && appData && (
+                        {/* Public non-PII status panel */}
+                        {!loading && publicData && (
                             <div className="track-detail-panel">
 
-                                {/* Status banner */}
                                 <div className="track-detail-status-row">
                                     <span className="track-detail-label">Current Status</span>
-                                    <span className={statusClass(appData.applicationStatus)}>
-                                        {statusLabel(appData.applicationStatus)}
+                                    <span className={statusClass(publicData.applicationStatus)}>
+                                        {statusLabel(publicData.applicationStatus)}
                                     </span>
                                 </div>
 
-                                {/* Core fields */}
                                 <div className="track-detail-grid">
 
                                     <div className="track-detail-field">
-                                        <span className="track-detail-label">Application ID</span>
-                                        <span className="track-detail-value">
-                                            {appData.applicationId}
-                                        </span>
-                                    </div>
-
-                                    <div className="track-detail-field">
-                                        <span className="track-detail-label">Beneficiary</span>
-                                        <span className="track-detail-value">
-                                            {appData.beneficiaryName}
-                                            <small> (ID: {appData.beneficiaryId})</small>
+                                        <span className="track-detail-label">Tracking Reference</span>
+                                        <span className="track-detail-value" style={{ fontFamily: 'monospace' }}>
+                                            {publicData.trackingReference}
                                         </span>
                                     </div>
 
                                     <div className="track-detail-field">
                                         <span className="track-detail-label">Scheme</span>
                                         <span className="track-detail-value">
-                                            {appData.schemeName}
+                                            {publicData.schemeName || '—'}
+                                        </span>
+                                    </div>
+
+                                    <div className="track-detail-field">
+                                        <span className="track-detail-label">Current Stage</span>
+                                        <span className="track-detail-value">
+                                            {stageLabel(publicData.currentStage)}
                                         </span>
                                     </div>
 
                                     <div className="track-detail-field">
                                         <span className="track-detail-label">Submitted On</span>
                                         <span className="track-detail-value">
-                                            {formatDate(appData.applicationDate)}
+                                            {formatDate(publicData.submittedAt)}
+                                        </span>
+                                    </div>
+
+                                    <div className="track-detail-field">
+                                        <span className="track-detail-label">Last Updated</span>
+                                        <span className="track-detail-value">
+                                            {formatDate(publicData.lastUpdatedAt)}
+                                        </span>
+                                    </div>
+
+                                </div>
+
+                                {publicData.statusMessage && (
+                                    <div className="track-outcome-panel" style={{ marginTop: '1rem' }}>
+                                        <div className="track-outcome-body">
+                                            <p className="track-outcome-title">Status Update</p>
+                                            <p className="track-outcome-note">{publicData.statusMessage}</p>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {publicData.correctionRequired && (
+                                    <div className="track-outcome-panel track-outcome-rejected" role="status">
+                                        <div className="track-outcome-icon">!</div>
+                                        <div className="track-outcome-body">
+                                            <p className="track-outcome-title">Action Required — Corrections Needed</p>
+                                            <p className="track-outcome-note">
+                                                Please sign in to review the requested corrections and resubmit your application.
+                                            </p>
+                                            {!isAuthenticatedBeneficiary && (
+                                                <p style={{ marginTop: '0.5rem' }}>
+                                                    <Link to="/login">Sign in to continue →</Link>
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+
+                            </div>
+                        )}
+
+
+                        {/* Authenticated beneficiary detailed panel */}
+                        {!loading && detailedData && (
+                            <div className="track-detail-panel">
+
+                                <div className="track-detail-status-row">
+                                    <span className="track-detail-label">Current Status</span>
+                                    <span className={statusClass(detailedData.applicationStatus)}>
+                                        {statusLabel(detailedData.applicationStatus)}
+                                    </span>
+                                </div>
+
+                                <div className="track-detail-grid">
+
+                                    <div className="track-detail-field">
+                                        <span className="track-detail-label">Application ID</span>
+                                        <span className="track-detail-value">
+                                            {detailedData.applicationId}
+                                        </span>
+                                    </div>
+
+                                    <div className="track-detail-field">
+                                        <span className="track-detail-label">Beneficiary</span>
+                                        <span className="track-detail-value">
+                                            {detailedData.beneficiaryName}
+                                            <small> (ID: {detailedData.beneficiaryId})</small>
+                                        </span>
+                                    </div>
+
+                                    <div className="track-detail-field">
+                                        <span className="track-detail-label">Scheme</span>
+                                        <span className="track-detail-value">
+                                            {detailedData.schemeName}
+                                        </span>
+                                    </div>
+
+                                    <div className="track-detail-field">
+                                        <span className="track-detail-label">Submitted On</span>
+                                        <span className="track-detail-value">
+                                            {formatDate(detailedData.applicationDate)}
                                         </span>
                                     </div>
 
                                 </div>
 
                                 {/* APPROVED: sanctioned amount callout */}
-                                {appData.applicationStatus === 'APPROVED' && (
+                                {detailedData.applicationStatus === 'APPROVED' && (
                                     <div className="track-outcome-panel track-outcome-approved">
                                         <div className="track-outcome-icon">&#10003;</div>
                                         <div className="track-outcome-body">
                                             <p className="track-outcome-title">Application Approved</p>
-                                            {appData.sanctionedAmount != null ? (
+                                            {detailedData.sanctionedAmount != null ? (
                                                 <p className="track-outcome-amount">
                                                     Sanctioned Amount:&nbsp;
-                                                    <strong>{formatCurrency(appData.sanctionedAmount)}</strong>
+                                                    <strong>{formatCurrency(detailedData.sanctionedAmount)}</strong>
                                                 </p>
                                             ) : (
                                                 <p className="track-outcome-note">
@@ -342,9 +487,8 @@ function TrackApplication() {
                                 )}
 
                                 {/* REJECTED: reason + date + reapply date */}
-                                {appData.applicationStatus === 'REJECTED' && (() => {
-                                    // Find the last REJECT action in history
-                                    const rejEntry = appData.history
+                                {detailedData.applicationStatus === 'REJECTED' && (() => {
+                                    const rejEntry = detailedData.history
                                         ?.slice()
                                         .reverse()
                                         .find(e => e.action === 'REJECT');
@@ -365,10 +509,10 @@ function TrackApplication() {
                                                         {formatDate(rejEntry.performedAt)}
                                                     </p>
                                                 )}
-                                                {appData.reapplyAfter && (
+                                                {detailedData.reapplyAfter && (
                                                     <p className="track-outcome-meta track-reapply">
                                                         <span className="track-outcome-label">Reapply After:</span>&nbsp;
-                                                        {formatDateOnly(appData.reapplyAfter)}
+                                                        {formatDateOnly(detailedData.reapplyAfter)}
                                                     </p>
                                                 )}
                                             </div>
@@ -376,7 +520,7 @@ function TrackApplication() {
                                     );
                                 })()}
 
-                                {appData.history && appData.history.length > 0 ? (
+                                {detailedData.history && detailedData.history.length > 0 ? (
                                     <div className="track-history">
                                         <h3 className="track-history-title">
                                             Verification History
@@ -393,7 +537,7 @@ function TrackApplication() {
                                                     </tr>
                                                 </thead>
                                                 <tbody>
-                                                    {appData.history.map((entry, idx) => (
+                                                    {detailedData.history.map((entry, idx) => (
                                                         <tr key={idx}>
                                                             <td>
                                                                 <span className={`stage-badge stage-${entry.stage?.toLowerCase()}`}>
@@ -431,12 +575,12 @@ function TrackApplication() {
 
                         {/* Help Information */}
                         <div className="track-help">
-                            <h3>Where can I find my Application ID?</h3>
+                            <h3>Where can I find my Tracking Reference?</h3>
                             <p>
-                                Your Application ID is the numeric ID provided after
-                                successfully submitting a scheme application. It appears
-                                on your application confirmation screen immediately after
-                                submission.
+                                Your Tracking Reference (starting with <code>DSGP-</code>) is
+                                displayed on each application in your <strong>My Applications</strong> page.
+                                You can copy and use it here anytime without signing in to see high-level
+                                status updates. For full verification details, please sign in first.
                             </p>
                         </div>
 

@@ -1,34 +1,55 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { API_BASE_URL as API_BASE, authFetch } from '../services/api';
 import './Notifications.css';
-
-const API_BASE = 'http://localhost:8080/api/v1';
 
 function Notifications() {
     const navigate = useNavigate();
 
     const [notifications, setNotifications] = useState([]);
+    const [unreadCount, setUnreadCount] = useState(null);
+    const [markingIds, setMarkingIds] = useState({});
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
-    const beneficiaryId = localStorage.getItem('beneficiaryId');
+    const beneficiaryId = sessionStorage.getItem('beneficiaryId');
+    const isLoggedIn = sessionStorage.getItem('isLoggedIn');
 
-    useEffect(() => {
+    const fetchUnreadCount = async () => {
         if (!beneficiaryId) {
-            navigate('/login');
             return;
         }
 
-        fetchNotifications();
-    }, [beneficiaryId, navigate]);
+        try {
+            const response = await authFetch(
+                `${API_BASE}/notifications/beneficiary/${beneficiaryId}/unread-count`,
+                {},
+                'beneficiary'
+            );
+
+            if (!response.ok) {
+                return;
+            }
+
+            const count = await response.json();
+            const parsed = Number(count);
+            if (Number.isFinite(parsed)) {
+                setUnreadCount(Math.max(0, parsed));
+            }
+        } catch (err) {
+            console.error('Error loading unread notification count:', err);
+        }
+    };
 
     const fetchNotifications = async () => {
         try {
             setLoading(true);
             setError('');
 
-            const response = await fetch(
-                `${API_BASE}/notifications/beneficiary/${beneficiaryId}`
+            const response = await authFetch(
+                `${API_BASE}/notifications/beneficiary/${beneficiaryId}`,
+                {},
+                'beneficiary'
             );
 
             if (!response.ok) {
@@ -36,7 +57,12 @@ function Notifications() {
             }
 
             const data = await response.json();
-            setNotifications(data);
+            const list = Array.isArray(data) ? data : [];
+            setNotifications(list);
+            setUnreadCount(
+                Math.max(0, list.filter((item) => !item.read).length)
+            );
+            fetchUnreadCount();
         } catch (err) {
             console.error('Error loading notifications:', err);
             setError('Unable to load notifications. Please try again.');
@@ -45,13 +71,30 @@ function Notifications() {
         }
     };
 
+    useEffect(() => {
+        if (!beneficiaryId || isLoggedIn !== 'true') {
+            navigate('/login');
+            return;
+        }
+
+        fetchNotifications();
+    }, [beneficiaryId, isLoggedIn, navigate]);
+
     const markAsRead = async (notificationId) => {
+        if (!notificationId || markingIds[notificationId]) {
+            return false;
+        }
+
+        setMarkingIds((previous) => ({ ...previous, [notificationId]: true }));
+        setError('');
+
         try {
-            const response = await fetch(
+            const response = await authFetch(
                 `${API_BASE}/notifications/${notificationId}/read`,
                 {
                     method: 'PUT'
-                }
+                },
+                'beneficiary'
             );
 
             if (!response.ok) {
@@ -65,8 +108,21 @@ function Notifications() {
                         : notification
                 )
             );
+            setUnreadCount((previous) =>
+                previous === null ? 0 : Math.max(0, previous - 1)
+            );
+            fetchUnreadCount();
+            return true;
         } catch (err) {
             console.error('Error marking notification as read:', err);
+            setError('Unable to mark notification as read. Please try again.');
+            return false;
+        } finally {
+            setMarkingIds((previous) => {
+                const next = { ...previous };
+                delete next[notificationId];
+                return next;
+            });
         }
     };
 
@@ -139,7 +195,17 @@ function Notifications() {
 
                 <div className="notifications-header">
                     <div>
-                        <h1>Notifications</h1>
+                        <div className="notifications-heading-row">
+                            <h1>Notifications</h1>
+                            {unreadCount !== null && (
+                                <span
+                                    className="notifications-unread-badge"
+                                    aria-label={`${unreadCount} unread notifications`}
+                                >
+                                    {unreadCount} unread
+                                </span>
+                            )}
+                        </div>
                         <p>
                             Stay updated about your applications and
                             document requirements.
@@ -155,7 +221,7 @@ function Notifications() {
                 </div>
 
                 {error && (
-                    <div className="notifications-error">
+                    <div className="notifications-error" role="alert">
                         {error}
                     </div>
                 )}
@@ -226,21 +292,45 @@ function Notifications() {
                                             )}
                                         </span>
 
-                                        {notification.applicationId && (
-                                            <button
-                                                className="notification-action"
-                                                onClick={() =>
-                                                    handleNotificationClick(
-                                                        notification
-                                                    )
-                                                }
-                                            >
-                                                {notification.type ===
-                                                'DOCUMENT_REQUEST'
-                                                    ? 'View & Upload →'
-                                                    : 'View Details →'}
-                                            </button>
-                                        )}
+                                        <div className="notification-actions">
+                                            {!notification.read && (
+                                                <button
+                                                    type="button"
+                                                    className="notification-mark-read-btn"
+                                                    disabled={Boolean(
+                                                        markingIds[
+                                                            notification.id
+                                                        ]
+                                                    )}
+                                                    onClick={() =>
+                                                        markAsRead(
+                                                            notification.id
+                                                        )
+                                                    }
+                                                >
+                                                    {markingIds[notification.id]
+                                                        ? 'Marking...'
+                                                        : 'Mark as read'}
+                                                </button>
+                                            )}
+
+                                            {notification.applicationId && (
+                                                <button
+                                                    type="button"
+                                                    className="notification-action"
+                                                    onClick={() =>
+                                                        handleNotificationClick(
+                                                            notification
+                                                        )
+                                                    }
+                                                >
+                                                    {notification.type ===
+                                                    'DOCUMENT_REQUEST'
+                                                        ? 'View & Upload →'
+                                                        : 'View Details →'}
+                                                </button>
+                                            )}
+                                        </div>
 
                                     </div>
                                 </div>

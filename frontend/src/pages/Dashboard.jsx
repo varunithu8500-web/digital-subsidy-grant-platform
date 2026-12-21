@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
+import { API_BASE_URL, authFetch, clearBeneficiarySession } from '../services/api';
 import '../App.css';
 import './Dashboard.css';
 
@@ -25,8 +26,10 @@ function Dashboard({ onLogout }) {
 
             try {
 
-                const response = await fetch(
-                    `http://localhost:8080/api/v1/beneficiaries/${beneficiaryId}`
+                const response = await authFetch(
+                    `${API_BASE_URL}/beneficiaries/${beneficiaryId}`,
+                    {},
+                    'beneficiary'
                 );
 
                 if (!response.ok) {
@@ -55,9 +58,7 @@ function Dashboard({ onLogout }) {
 
     const handleLogout = () => {
 
-        sessionStorage.removeItem('beneficiaryId');
-        sessionStorage.removeItem('beneficiaryName');
-        sessionStorage.removeItem('isLoggedIn');
+        clearBeneficiarySession();
 
         if (onLogout) {
             onLogout();

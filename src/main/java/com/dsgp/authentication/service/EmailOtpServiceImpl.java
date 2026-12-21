@@ -1,6 +1,7 @@
 package com.dsgp.authentication.service;
 
 import com.dsgp.authentication.dto.OtpVerifyResponse;
+import com.dsgp.authentication.security.JwtService;
 import com.dsgp.beneficiary.entity.Beneficiary;
 import com.dsgp.beneficiary.repository.BeneficiaryRepository;
 import lombok.RequiredArgsConstructor;
@@ -9,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +40,8 @@ public class EmailOtpServiceImpl implements EmailOtpService {
 
     private final BeneficiaryRepository beneficiaryRepository;
     private final JavaMailSender mailSender;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
 
     /** Sender address for OTP emails -- read from {@code app.otp.from-address}. */
     @Value("${app.otp.from-address:no-reply@dsgp.gov.in}")
@@ -53,6 +57,10 @@ public class EmailOtpServiceImpl implements EmailOtpService {
      */
     @Value("${app.otp.resend-cooldown-seconds:60}")
     private int resendCooldownSeconds;
+
+    /** Maximum consecutive failed verification attempts before OTP invalidation. */
+    @Value("${app.otp.max-attempts:5}")
+    private int maxOtpAttempts = 5;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
@@ -71,14 +79,15 @@ public class EmailOtpServiceImpl implements EmailOtpService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void sendOtp(String email) {
 
-        Beneficiary beneficiary = findBeneficiaryOrThrow(email);
+        Beneficiary beneficiary = findBeneficiaryForUpdateOrThrow(email);
 
         String otp = generateOtp();
 
-        beneficiary.setOtpCode(otp);
+        beneficiary.setOtpCode(passwordEncoder.encode(otp));
         beneficiary.setOtpExpiresAt(
                 LocalDateTime.now().plusMinutes(otpExpiryMinutes)
         );
+        beneficiary.setOtpFailedAttempts(0);
 
         beneficiaryRepository.save(beneficiary);
 
@@ -108,7 +117,7 @@ public class EmailOtpServiceImpl implements EmailOtpService {
     public OtpVerifyResponse verifyOtp(String email, String otp) {
 
         Beneficiary beneficiary = beneficiaryRepository
-                .findFirstByEmail(email)
+                .findFirstByEmailOrderByIdAsc(email)
                 .orElse(null);
 
         if (beneficiary == null) {
@@ -119,7 +128,7 @@ public class EmailOtpServiceImpl implements EmailOtpService {
             return new OtpVerifyResponse(true, "Email is already verified.");
         }
 
-        if (beneficiary.getOtpCode() == null) {
+        if (beneficiary.getOtpCode() == null || beneficiary.getOtpExpiresAt() == null) {
             return new OtpVerifyResponse(
                     false,
                     "No verification code found. Please request a new OTP."
@@ -127,6 +136,11 @@ public class EmailOtpServiceImpl implements EmailOtpService {
         }
 
         if (LocalDateTime.now().isAfter(beneficiary.getOtpExpiresAt())) {
+            beneficiary.setOtpCode(null);
+            beneficiary.setOtpExpiresAt(null);
+            beneficiary.setOtpFailedAttempts(0);
+            beneficiaryRepository.save(beneficiary);
+
             log.warn(
                     "Expired OTP submitted for email {}",
                     maskEmail(email)
@@ -137,10 +151,42 @@ public class EmailOtpServiceImpl implements EmailOtpService {
             );
         }
 
-        if (!beneficiary.getOtpCode().equals(otp)) {
+        if (beneficiary.getOtpFailedAttempts() >= maxOtpAttempts) {
+            beneficiary.setOtpCode(null);
+            beneficiary.setOtpExpiresAt(null);
+            beneficiaryRepository.save(beneficiary);
+            return new OtpVerifyResponse(
+                    false,
+                    "Maximum verification attempts exceeded. Please request a new verification code."
+            );
+        }
+
+        if (!matchesOtp(otp, beneficiary.getOtpCode())) {
+            int attempts = beneficiary.getOtpFailedAttempts() + 1;
+            beneficiary.setOtpFailedAttempts(attempts);
+
+            if (attempts >= maxOtpAttempts) {
+                beneficiary.setOtpCode(null);
+                beneficiary.setOtpExpiresAt(null);
+                beneficiaryRepository.save(beneficiary);
+
+                log.warn(
+                        "Registration OTP invalidated after {} failed attempts for email {}",
+                        attempts,
+                        maskEmail(email)
+                );
+                return new OtpVerifyResponse(
+                        false,
+                        "Maximum verification attempts exceeded. Please request a new verification code."
+                );
+            }
+
+            beneficiaryRepository.save(beneficiary);
             log.warn(
-                    "Incorrect OTP submitted for email {}",
-                    maskEmail(email)
+                    "Incorrect OTP submitted for email {} (attempt {}/{})",
+                    maskEmail(email),
+                    attempts,
+                    maxOtpAttempts
             );
             return new OtpVerifyResponse(false, "Invalid verification code. Please try again.");
         }
@@ -149,6 +195,7 @@ public class EmailOtpServiceImpl implements EmailOtpService {
         beneficiary.setEmailVerified(true);
         beneficiary.setOtpCode(null);
         beneficiary.setOtpExpiresAt(null);
+        beneficiary.setOtpFailedAttempts(0);
         beneficiaryRepository.save(beneficiary);
 
         log.info(
@@ -174,7 +221,7 @@ public class EmailOtpServiceImpl implements EmailOtpService {
     public OtpVerifyResponse resendOtp(String email) {
 
         Beneficiary beneficiary = beneficiaryRepository
-                .findFirstByEmail(email)
+                .findFirstByEmailOrderByIdAsc(email)
                 .orElse(null);
 
         if (beneficiary == null) {
@@ -209,10 +256,11 @@ public class EmailOtpServiceImpl implements EmailOtpService {
         // -- Issue and send fresh OTP ---------------------------------------------
         String otp = generateOtp();
 
-        beneficiary.setOtpCode(otp);
+        beneficiary.setOtpCode(passwordEncoder.encode(otp));
         beneficiary.setOtpExpiresAt(
                 LocalDateTime.now().plusMinutes(otpExpiryMinutes)
         );
+        beneficiary.setOtpFailedAttempts(0);
 
         beneficiaryRepository.save(beneficiary);
 
@@ -257,14 +305,15 @@ public class EmailOtpServiceImpl implements EmailOtpService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void sendLoginOtp(String email) {
 
-        Beneficiary beneficiary = findBeneficiaryOrThrow(email);
+        Beneficiary beneficiary = findBeneficiaryForUpdateOrThrow(email);
 
         String otp = generateOtp();
 
-        beneficiary.setLoginOtpCode(otp);
+        beneficiary.setLoginOtpCode(passwordEncoder.encode(otp));
         beneficiary.setLoginOtpExpiresAt(
                 LocalDateTime.now().plusMinutes(otpExpiryMinutes)
         );
+        beneficiary.setLoginOtpFailedAttempts(0);
 
         beneficiaryRepository.save(beneficiary);
 
@@ -289,14 +338,14 @@ public class EmailOtpServiceImpl implements EmailOtpService {
     public OtpVerifyResponse verifyLoginOtp(String email, String otp) {
 
         Beneficiary beneficiary = beneficiaryRepository
-                .findFirstByEmail(email)
+                .findFirstByEmailOrderByIdAsc(email)
                 .orElse(null);
 
         if (beneficiary == null) {
             return new OtpVerifyResponse(false, "No account found for this email address.");
         }
 
-        if (beneficiary.getLoginOtpCode() == null) {
+        if (beneficiary.getLoginOtpCode() == null || beneficiary.getLoginOtpExpiresAt() == null) {
             return new OtpVerifyResponse(
                     false,
                     "No login verification code found. Please try logging in again."
@@ -304,6 +353,11 @@ public class EmailOtpServiceImpl implements EmailOtpService {
         }
 
         if (LocalDateTime.now().isAfter(beneficiary.getLoginOtpExpiresAt())) {
+            beneficiary.setLoginOtpCode(null);
+            beneficiary.setLoginOtpExpiresAt(null);
+            beneficiary.setLoginOtpFailedAttempts(0);
+            beneficiaryRepository.save(beneficiary);
+
             log.warn(
                     "Expired login OTP submitted for email {}",
                     maskEmail(email)
@@ -314,24 +368,52 @@ public class EmailOtpServiceImpl implements EmailOtpService {
             );
         }
 
-        if (!beneficiary.getLoginOtpCode().equals(otp)) {
+        if (beneficiary.getLoginOtpFailedAttempts() >= maxOtpAttempts) {
+            beneficiary.setLoginOtpCode(null);
+            beneficiary.setLoginOtpExpiresAt(null);
+            beneficiaryRepository.save(beneficiary);
+            return new OtpVerifyResponse(
+                    false,
+                    "Maximum login verification attempts exceeded. Please log in again."
+            );
+        }
+
+        if (!matchesOtp(otp, beneficiary.getLoginOtpCode())) {
+            int attempts = beneficiary.getLoginOtpFailedAttempts() + 1;
+            beneficiary.setLoginOtpFailedAttempts(attempts);
+
+            if (attempts >= maxOtpAttempts) {
+                beneficiary.setLoginOtpCode(null);
+                beneficiary.setLoginOtpExpiresAt(null);
+                beneficiaryRepository.save(beneficiary);
+
+                log.warn(
+                        "Login OTP invalidated after {} failed attempts for email {}",
+                        attempts,
+                        maskEmail(email)
+                );
+                return new OtpVerifyResponse(
+                        false,
+                        "Maximum login verification attempts exceeded. Please log in again."
+                );
+            }
+
+            beneficiaryRepository.save(beneficiary);
             log.warn(
-                    "Incorrect login OTP submitted for email {}",
-                    maskEmail(email)
+                    "Incorrect login OTP submitted for email {} (attempt {}/{})",
+                    maskEmail(email),
+                    attempts,
+                    maxOtpAttempts
             );
             return new OtpVerifyResponse(false, "Invalid login code. Please try again.");
         }
 
         // -- Success --------------------------------------------------------------
-// Clear the single-use login OTP and record the successful verification
-    // time. This timestamp is used for the 24-hour OTP trust window.
-//
-// IMPORTANT:
-// This is intentionally done for LOGIN OTP verification only.
-// Registration/email verification does not start the 24-hour login trust
-// window.
+        // Clear the single-use login OTP and record the successful verification
+        // time for the 24-hour OTP trust window.
         beneficiary.setLoginOtpCode(null);
         beneficiary.setLoginOtpExpiresAt(null);
+        beneficiary.setLoginOtpFailedAttempts(0);
         beneficiary.setLastOtpVerifiedAt(LocalDateTime.now());
 
         beneficiaryRepository.save(beneficiary);
@@ -341,55 +423,81 @@ public class EmailOtpServiceImpl implements EmailOtpService {
                 maskEmail(email)
         );
 
-        return new OtpVerifyResponse(true, "Login verified successfully.");
+        return OtpVerifyResponse.withBeneficiaryToken(
+                "Login verified successfully.",
+                jwtService.generateBeneficiaryToken(beneficiary),
+                jwtService.getExpirationSeconds()
+        );
     }
 
     /**
      * {@inheritDoc}
      *
-     * <p>Resend is subject to the same cooldown window as the registration OTP.
-     * Blocked if no login OTP has been issued yet for this session.
+     * <p>Resend requires an active, unexpired login OTP challenge initiated by
+     * password-authenticated login, and respects the configured cooldown.
      */
     @Override
     @Transactional
     public OtpVerifyResponse resendLoginOtp(String email) {
 
         Beneficiary beneficiary = beneficiaryRepository
-                .findFirstByEmail(email)
+                .findFirstByEmailOrderByIdAsc(email)
                 .orElse(null);
 
-        if (beneficiary == null) {
-            return new OtpVerifyResponse(false, "No account found for this email address.");
+        if (beneficiary == null || !beneficiary.isEmailVerified()) {
+            return new OtpVerifyResponse(
+                    false,
+                    "No active login verification session. Please log in with your password."
+            );
+        }
+
+        // Require an active password-authenticated login OTP session
+        if (beneficiary.getLoginOtpCode() == null || beneficiary.getLoginOtpExpiresAt() == null) {
+            return new OtpVerifyResponse(
+                    false,
+                    "No active login verification session. Please log in with your password."
+            );
+        }
+
+        // Expired challenges must re-authenticate with password rather than resend
+        if (LocalDateTime.now().isAfter(beneficiary.getLoginOtpExpiresAt())) {
+            beneficiary.setLoginOtpCode(null);
+            beneficiary.setLoginOtpExpiresAt(null);
+            beneficiary.setLoginOtpFailedAttempts(0);
+            beneficiaryRepository.save(beneficiary);
+
+            return new OtpVerifyResponse(
+                    false,
+                    "Your login code has expired. Please log in again."
+            );
         }
 
         // -- Cooldown check ---------------------------------------------------
-        if (beneficiary.getLoginOtpExpiresAt() != null) {
+        LocalDateTime earliestResend = beneficiary
+                .getLoginOtpExpiresAt()
+                .minusMinutes(otpExpiryMinutes)
+                .plusSeconds(resendCooldownSeconds);
 
-            LocalDateTime earliestResend = beneficiary
-                    .getLoginOtpExpiresAt()
-                    .minusMinutes(otpExpiryMinutes)
-                    .plusSeconds(resendCooldownSeconds);
-
-            if (LocalDateTime.now().isBefore(earliestResend)) {
-                log.warn(
-                        "Resend login OTP blocked -- cooldown active for email {}",
-                        maskEmail(email)
-                );
-                return new OtpVerifyResponse(
-                        false,
-                        "Please wait " + resendCooldownSeconds
-                                + " seconds before requesting another code."
-                );
-            }
+        if (LocalDateTime.now().isBefore(earliestResend)) {
+            log.warn(
+                    "Resend login OTP blocked -- cooldown active for email {}",
+                    maskEmail(email)
+            );
+            return new OtpVerifyResponse(
+                    false,
+                    "Please wait " + resendCooldownSeconds
+                            + " seconds before requesting another code."
+            );
         }
 
         // -- Issue and send fresh login OTP -----------------------------------
         String otp = generateOtp();
 
-        beneficiary.setLoginOtpCode(otp);
+        beneficiary.setLoginOtpCode(passwordEncoder.encode(otp));
         beneficiary.setLoginOtpExpiresAt(
                 LocalDateTime.now().plusMinutes(otpExpiryMinutes)
         );
+        beneficiary.setLoginOtpFailedAttempts(0);
 
         beneficiaryRepository.save(beneficiary);
 
@@ -483,10 +591,18 @@ public class EmailOtpServiceImpl implements EmailOtpService {
                 fullName, otp, otpExpiryMinutes);
     }
 
-    /** Finds the beneficiary by email or throws if not found. */
-    private Beneficiary findBeneficiaryOrThrow(String email) {
+    /** Matches submitted plaintext OTP against its stored BCrypt hash. */
+    private boolean matchesOtp(String submittedOtp, String storedHash) {
+        return submittedOtp != null
+                && !submittedOtp.isBlank()
+                && storedHash != null
+                && passwordEncoder.matches(submittedOtp, storedHash);
+    }
+
+    /** Finds the beneficiary by email (locked for update) or throws if not found. */
+    private Beneficiary findBeneficiaryForUpdateOrThrow(String email) {
         return beneficiaryRepository
-                .findFirstByEmail(email)
+                .findFirstByEmailOrderByIdAsc(email)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "No beneficiary account found for email: " + maskEmail(email)
                 ));

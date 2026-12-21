@@ -1,5 +1,6 @@
 package com.dsgp.notification.controller;
 
+import com.dsgp.authentication.security.OwnershipAuthorizationService;
 import com.dsgp.notification.entity.Notification;
 import com.dsgp.notification.entity.NotificationType;
 import com.dsgp.notification.service.NotificationService;
@@ -16,6 +17,7 @@ import java.util.List;
 public class NotificationController {
 
     private final NotificationService notificationService;
+    private final OwnershipAuthorizationService ownershipAuthorizationService;
 
     /**
      * Create a notification.
@@ -56,6 +58,8 @@ public class NotificationController {
     public ResponseEntity<List<Notification>> getNotifications(
             @PathVariable Integer beneficiaryId) {
 
+        ownershipAuthorizationService.requireSelfBeneficiaryOnly(beneficiaryId);
+
         return ResponseEntity.ok(
                 notificationService
                         .getNotificationsByBeneficiary(beneficiaryId)
@@ -69,6 +73,8 @@ public class NotificationController {
     public ResponseEntity<Long> getUnreadCount(
             @PathVariable Integer beneficiaryId) {
 
+        ownershipAuthorizationService.requireSelfBeneficiaryOnly(beneficiaryId);
+
         return ResponseEntity.ok(
                 notificationService.getUnreadCount(beneficiaryId)
         );
@@ -80,6 +86,8 @@ public class NotificationController {
     @PutMapping("/{notificationId}/read")
     public ResponseEntity<Notification> markAsRead(
             @PathVariable Long notificationId) {
+
+        ownershipAuthorizationService.requireNotificationOwner(notificationId);
 
         return ResponseEntity.ok(
                 notificationService.markAsRead(notificationId)

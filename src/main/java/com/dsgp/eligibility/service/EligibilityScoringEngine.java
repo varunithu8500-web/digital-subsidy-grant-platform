@@ -22,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -145,6 +146,7 @@ public class EligibilityScoringEngine implements EligibilityService {
         entity.setCriteriaJson(
                 serialiseCriteria(criteria)
         );
+        entity.setEvaluatedAt(LocalDateTime.now());
 
         EligibilityResult saved =
                 resultRepository.save(entity);
@@ -158,25 +160,32 @@ public class EligibilityScoringEngine implements EligibilityService {
 
     /**
      * Selects the {@link EligibilityRule} that corresponds to the given scheme
-     * name.  The scheme name is matched case-insensitively and may optionally
-     * be followed by a space and additional text (e.g. "PM-KISAN 2024" still
-     * maps to {@link PmKisanEligibilityRule}).
+     * name using normalized, boundary-safe alias matching (case-insensitive,
+     * collapsed whitespace). Supports both abbreviated and full official names
+     * stored across live databases and seed scripts without risking accidental
+     * substring matches on unrelated scheme names.
      *
      * @param schemeName the name of the scheme as stored in the database
      * @return the matching rule
      * @throws EligibilityCheckException if no rule is registered for the scheme
      */
     private EligibilityRule selectRule(String schemeName) {
+        String normalized = normalizeSchemeName(schemeName);
 
-        if (isScheme(schemeName, PM_KISAN)) {
+        if (matchesAlias(normalized, "pm-kisan")
+                || normalized.equals("pm-kisan samman nidhi")
+                || normalized.equals("pradhan mantri kisan samman nidhi")) {
             return pmKisanRule;
         }
 
-        if (isScheme(schemeName, NSP)) {
+        if (matchesAlias(normalized, "nsp")
+                || normalized.equals("national scholarship portal")
+                || normalized.equals("national scholarship portal (nsp)")) {
             return nspRule;
         }
 
-        if (isScheme(schemeName, PMEGP)) {
+        if (matchesAlias(normalized, "pmegp")
+                || normalized.equals("prime minister's employment generation programme")) {
             return pmegpRule;
         }
 
@@ -185,19 +194,16 @@ public class EligibilityScoringEngine implements EligibilityService {
                         + schemeName);
     }
 
-    private boolean isScheme(
-            String actualScheme,
-            String expectedScheme) {
-
-        if (actualScheme == null || expectedScheme == null) {
-            return false;
+    private String normalizeSchemeName(String schemeName) {
+        if (schemeName == null) {
+            return "";
         }
+        return schemeName.trim().toLowerCase().replaceAll("\\s+", " ");
+    }
 
-        String actual = actualScheme.trim().toLowerCase();
-        String expected = expectedScheme.trim().toLowerCase();
-
-        return actual.equals(expected)
-                || actual.startsWith(expected + " ");
+    private boolean matchesAlias(String normalized, String alias) {
+        return normalized.equals(alias)
+                || normalized.startsWith(alias + " ");
     }
 
     // ========================================================================

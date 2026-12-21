@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { authFetch } from '../services/api';
 import './Eligibility.css';
 
 /* â”€â”€â”€ API base (Vite proxy forwards /api â†’ localhost:8080) â”€â”€â”€ */
@@ -137,7 +138,6 @@ const SCHEME_DOCUMENTS = {
     ],
 
     'PMEGP': [
-        { type:'LAND_RECORD', label:'Land Record / 7-12 Extract' },
         { type: 'OCCUPATION_PROOF', label: 'Business / Work Experience Proof' },
         { type: 'SCHEME_SPECIFIC_DOCUMENT', label: 'Business Project Report' },
         { type: 'OTHER_SUPPORTING_DOCUMENT', label: 'Training / Skill Certificate' },
@@ -432,7 +432,7 @@ function Eligibility() {
                     parseInt(liveForm.schemeId, 10),
             };
 
-            const res = await fetch(
+            const res = await authFetch(
                 `${API_BASE}/eligibility/check`,
                 {
                     method: 'POST',
@@ -440,7 +440,8 @@ function Eligibility() {
                         'Content-Type': 'application/json',
                     },
                     body: JSON.stringify(payload),
-                }
+                },
+                'beneficiary'
             );
 
             if (!res.ok) {
@@ -480,8 +481,10 @@ function Eligibility() {
 
         try {
 
-            const res = await fetch(
-                `${API_BASE}/beneficiaries/${beneficiaryId}/documents`
+            const res = await authFetch(
+                `${API_BASE}/beneficiaries/${beneficiaryId}/documents`,
+                {},
+                'beneficiary'
             );
 
             if (!res.ok) return;
@@ -539,9 +542,10 @@ function Eligibility() {
         form.append('uploadedBy', String(beneficiaryId));
 
         try {
-            const res = await fetch(
+            const res = await authFetch(
                 `${API_BASE}/beneficiaries/${beneficiaryId}/documents`,
-                { method: 'POST', body: form }
+                { method: 'POST', body: form },
+                'beneficiary'
             );
 
             const body = await res.json().catch(() => ({}));
@@ -619,7 +623,7 @@ function Eligibility() {
                 requestedAmount: parsedAmount,
             };
 
-            const res = await fetch(
+            const res = await authFetch(
                 `${API_BASE}/applications`,
                 {
                     method: 'POST',
@@ -627,7 +631,8 @@ function Eligibility() {
                         'Content-Type': 'application/json',
                     },
                     body: JSON.stringify(payload),
-                }
+                },
+                'beneficiary'
             );
 
             const data =
@@ -847,6 +852,25 @@ function Eligibility() {
                                 <p>
                                     Provide your details to find relevant
                                     government schemes.
+                                </p>
+
+                                <p
+                                    style={{
+                                        marginTop: '0.6rem',
+                                        padding: '0.6rem 0.85rem',
+                                        backgroundColor: '#eff6ff',
+                                        border: '1px solid #bfdbfe',
+                                        borderRadius: '6px',
+                                        color: '#1e3a8a',
+                                        fontSize: '0.85rem',
+                                    }}
+                                >
+                                    <strong>Note:</strong> Quick-Check is a
+                                    preliminary occupation-based scheme finder.
+                                    Use the <strong>Live Scoring</strong> tab to
+                                    evaluate the full backend eligibility rules
+                                    (age, income, land holding, category, and
+                                    identity verification).
                                 </p>
 
                             </div>
@@ -1225,14 +1249,14 @@ function Eligibility() {
                                 <div className="live-info-box">
 
                                     <span className="live-info-icon">
-                                        â„¹
+                                        ℹ
                                     </span>
 
                                     <span>
                                         You must be registered as a beneficiary
-                                        to use live scoring. Score â‰¥&nbsp;60 â†’
+                                        to use live scoring. Score ≥&nbsp;60 →
                                         <strong> ELIGIBLE</strong>.
-                                        Score &lt;&nbsp;60 â†’
+                                        Score &lt;&nbsp;60 →
                                         <strong> INELIGIBLE</strong>.
                                     </span>
 
@@ -1411,7 +1435,7 @@ function Eligibility() {
                             >
 
                                 <span className="live-alert-icon">
-                                    âœ•
+                                    ✕
                                 </span>
 
                                 <div>
@@ -1454,7 +1478,7 @@ function Eligibility() {
                                         className="verdict-icon"
                                         aria-hidden="true"
                                     >
-                                        {liveResult.eligible ? '✓' : 'âœ•'}
+                                        {liveResult.eligible ? '✓' : '✕'}
                                     </div>
 
 
@@ -1693,7 +1717,7 @@ function Eligibility() {
                                                                 >
                                                                     {crit.passed
                                                                         ? '✓'
-                                                                        : 'âœ•'}
+                                                                        : '✕'}
                                                                 </span>
 
 
@@ -1843,7 +1867,7 @@ function Eligibility() {
                                                                             <span className="spinner" aria-hidden="true" />
                                                                         )}
                                                                         {status === 'done'    ? '✓ Uploaded'     : null}
-                                                                        {status === 'error'   ? 'â†º Retry'        : null}
+                                                                        {status === 'error'   ? '↺ Retry'        : null}
                                                                         {(status === 'idle' || status === 'uploading') && status !== 'uploading'
                                                                             ? 'Choose File'
                                                                             : null}
@@ -1999,7 +2023,7 @@ function Eligibility() {
                                             >
 
                                                 <span className="live-alert-icon">
-                                                    âœ•
+                                                    ✕
                                                 </span>
 
                                                 <div>

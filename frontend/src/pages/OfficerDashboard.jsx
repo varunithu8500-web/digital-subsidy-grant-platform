@@ -1,5 +1,7 @@
+
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { authFetch, clearOfficerSession, downloadProtectedFile } from '../services/api';
 import DisbursementStagePanel from "./DisbursementStagePanel";
 import DisbursementAnalyticsPanel from "./DisbursementAnalyticsPanel";
 import './OfficerDashboard.css';
@@ -17,7 +19,7 @@ const ROLES = {
 const ROLE_STATUSES = {
     [ROLES.FIELD_OFFICER]: ['PENDING', 'UNDER_REVIEW'],
     [ROLES.DISTRICT_OFFICER]: ['ESCALATED', 'DISTRICT_REVIEW'],
-    [ROLES.FINANCE_APPROVER]: ['FIELD_APPROVED', 'DISTRICT_APPROVED'],
+    [ROLES.FINANCE_APPROVER]: ['FIELD_APPROVED', 'DISTRICT_APPROVED', 'APPROVED'],
 };
 
 const ROLE_LABELS = {
@@ -413,8 +415,10 @@ function getStatusLabel(status) {
 // ============================================================================
 
 async function fetchApplicationsByStatus(status) {
-    const res = await fetch(
-        `/api/v1/applications?status=${status}`
+    const res = await authFetch(
+        `/api/v1/applications?status=${status}`,
+        {},
+        'officer'
     );
 
     if (!res.ok) {
@@ -427,8 +431,10 @@ async function fetchApplicationsByStatus(status) {
 }
 
 async function fetchVerificationStatus(applicationId) {
-    const res = await fetch(
-        `/api/v1/verification/applications/${applicationId}`
+    const res = await authFetch(
+        `/api/v1/verification/applications/${applicationId}`,
+        {},
+        'officer'
     );
 
     if (!res.ok) {
@@ -444,8 +450,10 @@ async function fetchVerificationCriteria(
     applicationId,
     stage
 ) {
-    const res = await fetch(
-        `/api/v1/verification/applications/${applicationId}/criteria?stage=${stage}`
+    const res = await authFetch(
+        `/api/v1/verification/applications/${applicationId}/criteria?stage=${stage}`,
+        {},
+        'officer'
     );
 
     const data = await res.json().catch(() => []);
@@ -477,7 +485,7 @@ async function updateVerificationCriterion(
         body.remarks = remarks.trim();
     }
 
-    const res = await fetch(
+    const res = await authFetch(
         `/api/v1/verification/applications/${applicationId}/criteria/${criterionId}`,
         {
             method: 'PATCH',
@@ -485,7 +493,8 @@ async function updateVerificationCriterion(
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify(body),
-        }
+        },
+        'officer'
     );
 
     const data = await res.json().catch(() => ({}));
@@ -520,7 +529,7 @@ async function postVerificationAction(
         body.sanctionedAmount = sanctionedAmount;
     }
 
-    const res = await fetch(
+    const res = await authFetch(
         `/api/v1/verification/applications/${applicationId}/${action}`,
         {
             method: 'POST',
@@ -528,7 +537,8 @@ async function postVerificationAction(
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify(body),
-        }
+        },
+        'officer'
     );
 
     const data = await res.json().catch(() => ({}));
@@ -545,8 +555,10 @@ async function postVerificationAction(
 }
 
 async function fetchBeneficiary(beneficiaryId) {
-    const res = await fetch(
-        `/api/v1/beneficiaries/${beneficiaryId}`
+    const res = await authFetch(
+        `/api/v1/beneficiaries/${beneficiaryId}`,
+        {},
+        'officer'
     );
 
     const data = await res.json().catch(() => ({}));
@@ -565,8 +577,10 @@ async function fetchBeneficiary(beneficiaryId) {
 async function fetchBeneficiaryDocuments(
     beneficiaryId
 ) {
-    const res = await fetch(
-        `/api/v1/beneficiaries/${beneficiaryId}/documents`
+    const res = await authFetch(
+        `/api/v1/beneficiaries/${beneficiaryId}/documents`,
+        {},
+        'officer'
     );
 
     if (!res.ok) {
@@ -990,7 +1004,7 @@ function CriterionModal({
                         }
                         disabled={loading}
                     >
-                        âœ• Fail
+                        ✕ Fail
                     </button>
 
                     <button
@@ -1032,6 +1046,7 @@ function CriterionCard({
                            onFail,
                            proofViewed,
                            disabled,
+                           readOnly = false,
                            officerRole,
                            schemeName,
                        }) {
@@ -1129,8 +1144,8 @@ function CriterionCard({
                     {isVerified
                         ? '✓ Verified'
                         : isFailed
-                            ? 'âœ• Failed'
-                            : 'â—‹ Pending'}
+                            ? '✕ Failed'
+                            : '○ Pending'}
                 </div>
 
             </div>
@@ -1148,7 +1163,7 @@ function CriterionCard({
                     {relevantDocuments.length === 0 ? (
 
                         <div className="od-no-proof">
-                            <span>âš ️</span>
+                            <span>⚠️</span>
 
                             <div>
                                 <strong>
@@ -1188,7 +1203,7 @@ function CriterionCard({
 
                                             <span>
                                                 {config.documentLabel}
-                                                {' Â· '}
+                                                {' · '}
                                                 {formatBytes(
                                                     doc.fileSize
                                                 )}
@@ -1197,16 +1212,33 @@ function CriterionCard({
                                         </div>
 
                                         <a
-                                            href={`/api/v1/beneficiaries/${beneficiary?.id}/documents/${doc.id}/download`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
+                                            href="#view-document"
                                             className="od-view-document"
-                                            onClick={() =>
-                                                onReview(
-                                                    criterion.id,
-                                                    doc.id
-                                                )
-                                            }
+                                            onClick={async (event) => {
+                                                event.preventDefault();
+                                                try {
+                                                    await downloadProtectedFile(
+                                                        `/api/v1/beneficiaries/${beneficiary?.id}/documents/${doc.id}/download`,
+                                                        {
+                                                            sessionType: 'officer',
+                                                            fallbackFileName:
+                                                                doc.originalFileName ||
+                                                                doc.fileName ||
+                                                                'document',
+                                                            openInNewTab: true,
+                                                        }
+                                                    );
+                                                    onReview(
+                                                        criterion.id,
+                                                        doc.id
+                                                    );
+                                                } catch (err) {
+                                                    console.error(
+                                                        'Document preview error:',
+                                                        err
+                                                    );
+                                                }
+                                            }}
                                         >
                                             View Document
                                         </a>
@@ -1238,7 +1270,7 @@ function CriterionCard({
                     {allDocuments.length === 0 ? (
 
                         <div className="od-no-proof">
-                            <span>âš ️</span>
+                            <span>⚠️</span>
 
                             <div>
                                 <strong>
@@ -1283,7 +1315,7 @@ function CriterionCard({
                                                     /_/g,
                                                     ' '
                                                 )}
-                                                {' Â· '}
+                                                {' · '}
                                                 {formatBytes(
                                                     doc.fileSize
                                                 )}
@@ -1292,16 +1324,33 @@ function CriterionCard({
                                         </div>
 
                                         <a
-                                            href={`/api/v1/beneficiaries/${beneficiary?.id}/documents/${doc.id}/download`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
+                                            href="#view-document"
                                             className="od-view-document"
-                                            onClick={() =>
-                                                onReview(
-                                                    criterion.id,
-                                                    doc.id
-                                                )
-                                            }
+                                            onClick={async (event) => {
+                                                event.preventDefault();
+                                                try {
+                                                    await downloadProtectedFile(
+                                                        `/api/v1/beneficiaries/${beneficiary?.id}/documents/${doc.id}/download`,
+                                                        {
+                                                            sessionType: 'officer',
+                                                            fallbackFileName:
+                                                                doc.originalFileName ||
+                                                                doc.fileName ||
+                                                                'document',
+                                                            openInNewTab: true,
+                                                        }
+                                                    );
+                                                    onReview(
+                                                        criterion.id,
+                                                        doc.id
+                                                    );
+                                                } catch (err) {
+                                                    console.error(
+                                                        'Document preview error:',
+                                                        err
+                                                    );
+                                                }
+                                            }}
                                         >
                                             View Document
                                         </a>
@@ -1330,13 +1379,15 @@ function CriterionCard({
                         Review the official application records and supporting evidence for this criterion before verification.
                     </p>
 
-                    <button
-                        type="button"
-                        className="od-view-document"
-                        onClick={() => onReview(criterion.id, null)}
-                    >
-                        Mark Evidence Reviewed
-                    </button>
+                    {!readOnly && (
+                        <button
+                            type="button"
+                            className="od-view-document"
+                            onClick={() => onReview(criterion.id, null)}
+                        >
+                            Mark Evidence Reviewed
+                        </button>
+                    )}
 
                 </div>
 
@@ -1359,7 +1410,7 @@ function CriterionCard({
 
                     {isFailed && (
                         <span className="od-proof-failed">
-                            âœ• Verification failed
+                            ✕ Verification failed
                         </span>
                     )}
 
@@ -1390,43 +1441,45 @@ function CriterionCard({
 
                 </div>
 
-                <div className="od-criterion-actions">
+                {!readOnly && (
+                    <div className="od-criterion-actions">
 
-                    <button
-                        type="button"
-                        className="od-criterion-fail"
-                        onClick={() =>
-                            onFail(criterion)
-                        }
-                        disabled={
-                            disabled ||
-                            isVerified
-                        }
-                    >
-                        âœ• Fail
-                    </button>
+                        <button
+                            type="button"
+                            className="od-criterion-fail"
+                            onClick={() =>
+                                onFail(criterion)
+                            }
+                            disabled={
+                                disabled ||
+                                isVerified
+                            }
+                        >
+                            ✕ Fail
+                        </button>
 
-                    <button
-                        type="button"
-                        className="od-criterion-verify"
-                        onClick={() =>
-                            onReview(
-                                criterion.id,
-                                null,
-                                true
-                            )
-                        }
-                        disabled={
-                            disabled ||
-                            isVerified ||
-                            !proofViewed ||
-                            !hasProof
-                        }
-                    >
-                        ✓ Review & Verify
-                    </button>
+                        <button
+                            type="button"
+                            className="od-criterion-verify"
+                            onClick={() =>
+                                onReview(
+                                    criterion.id,
+                                    null,
+                                    true
+                                )
+                            }
+                            disabled={
+                                disabled ||
+                                isVerified ||
+                                !proofViewed ||
+                                !hasProof
+                            }
+                        >
+                            ✓ Review & Verify
+                        </button>
 
-                </div>
+                    </div>
+                )}
 
             </div>
 
@@ -1485,7 +1538,7 @@ function RoleEvidenceWorkspace({
                 <div className="od-proof-label">Available Uploaded Documents</div>
                 {visibleDocuments.length === 0 ? (
                     <div className="od-no-proof">
-                        âš ️ No role-relevant documents found.
+                        ⚠️ No role-relevant documents found.
                     </div>
                 ) : (
                     <div className="od-document-list">
@@ -1496,16 +1549,32 @@ function RoleEvidenceWorkspace({
                                     <strong>{doc.originalFileName || doc.fileName || 'Document'}</strong>
                                     <span>
                                         {String(doc.documentType || 'OTHER').replace(/_/g, ' ')}
-                                        {' Â· '}
+                                        {' · '}
                                         {formatBytes(doc.fileSize)}
                                     </span>
                                 </div>
                                 <a
                                     className="od-view-document"
-                                    href={`/api/v1/beneficiaries/${beneficiary?.id}/documents/${doc.id}/download`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    onClick={() => onProofViewed(`workspace-${doc.id}`, doc.id)}
+                                    href="#open-proof"
+                                    onClick={async (event) => {
+                                        event.preventDefault();
+                                        try {
+                                            await downloadProtectedFile(
+                                                `/api/v1/beneficiaries/${beneficiary?.id}/documents/${doc.id}/download`,
+                                                {
+                                                    sessionType: 'officer',
+                                                    fallbackFileName:
+                                                        doc.originalFileName ||
+                                                        doc.fileName ||
+                                                        'document',
+                                                    openInNewTab: true,
+                                                }
+                                            );
+                                            onProofViewed(`workspace-${doc.id}`, doc.id);
+                                        } catch (err) {
+                                            console.error('Document preview error:', err);
+                                        }
+                                    }}
                                 >
                                     Open Proof
                                 </a>
@@ -1646,6 +1715,9 @@ function ApplicationReview({
         totalCriteria > 0 &&
         verifiedCount === totalCriteria;
 
+    const isApproved =
+        app.applicationStatus === 'APPROVED';
+
     const canFinanceApprove =
         officerRole === ROLES.FINANCE_APPROVER &&
         ['FIELD_APPROVED', 'DISTRICT_APPROVED'].includes(
@@ -1682,7 +1754,7 @@ function ApplicationReview({
                     className="od-back-button"
                     onClick={onBack}
                 >
-                    â† Back to Applications
+                    ← Back to Applications
                 </button>
 
                 <div className="od-review-title-row">
@@ -1702,7 +1774,7 @@ function ApplicationReview({
                         <p>
                             Application #
                             {app.applicationId}
-                            {' Â· '}
+                            {' · '}
                             {app.schemeName}
                         </p>
 
@@ -2168,7 +2240,7 @@ function ApplicationReview({
 
                     {failedCount > 0 && (
                         <div className="od-progress-warning">
-                            âš ️ {failedCount} criterion
+                            ⚠️ {failedCount} criterion
                             {failedCount > 1
                                 ? 'a'
                                 : ''}
@@ -2245,8 +2317,9 @@ function ApplicationReview({
                                         onCriterionFail
                                     }
                                     disabled={
-                                        actionLoading
+                                        actionLoading || isApproved
                                     }
+                                    readOnly={isApproved}
                                 />
                             )
                         )}
@@ -2370,7 +2443,7 @@ function ApplicationReview({
                     )}
 
                 {officerRole ===
-                    ROLES.FINANCE_APPROVER && (
+                    ROLES.FINANCE_APPROVER && !isApproved && (
                         <div className={`od-approval-box ${
                             canFinanceApprove ? 'ready' : ''
                         }`}>
@@ -2707,14 +2780,44 @@ function OfficerDashboard() {
                 const all =
                     results
                         .flat()
+                        // The same application can be returned by more than one status request.
+                        .filter((app, index, array) =>
+                            array.findIndex(
+                                item => item.applicationId === app.applicationId
+                            ) === index
+                        )
+                        .filter(app => {
+                            const score = Number(app.eligibilityScore);
+                            const status = app.applicationStatus;
+
+                            if (officerRole === ROLES.FIELD_OFFICER) {
+                                // PENDING applications above 80 remain visible only so the
+                                // existing backend start action can route them to District.
+                                // Applications already UNDER_REVIEW must be <= 80.
+                                return (
+                                    status === 'PENDING' ||
+                                    (status === 'UNDER_REVIEW' && score <= 80)
+                                );
+                            }
+
+                            if (officerRole === ROLES.DISTRICT_OFFICER) {
+                                return status === 'ESCALATED' || status === 'DISTRICT_REVIEW';
+                            }
+
+                            if (officerRole === ROLES.FINANCE_APPROVER) {
+                                return (
+                                    status === 'FIELD_APPROVED' ||
+                                    status === 'DISTRICT_APPROVED' ||
+                                    status === 'APPROVED'
+                                );
+                            }
+
+                            return false;
+                        })
                         .sort(
                             (a, b) =>
-                                new Date(
-                                    b.applicationDate
-                                ) -
-                                new Date(
-                                    a.applicationDate
-                                )
+                                new Date(b.applicationDate) -
+                                new Date(a.applicationDate)
                         );
 
                 setApplications(all);
@@ -3106,19 +3209,7 @@ function OfficerDashboard() {
     const handleLogout =
         () => {
 
-            [
-                'officerLoggedIn',
-                'officerId',
-                'officerUsername',
-                'officerName',
-                'officerRole',
-                'officerDistrict',
-            ].forEach(
-                key =>
-                    localStorage.removeItem(
-                        key
-                    )
-            );
+            clearOfficerSession();
 
             navigate(
                 '/officer/login',
@@ -3168,7 +3259,7 @@ function OfficerDashboard() {
                                     officerRole
                                     ] || officerRole}
                                 {officerDistrict
-                                    ? ` Â· ${officerDistrict}`
+                                    ? ` · ${officerDistrict}`
                                     : ''}
                             </span>
 
@@ -3196,7 +3287,7 @@ function OfficerDashboard() {
 
                 {actionError && (
                     <div className="od-floating-error">
-                        âš ️ {actionError}
+                        ⚠️ {actionError}
                     </div>
                 )}
 
@@ -3354,7 +3445,7 @@ function OfficerDashboard() {
                                 ] || officerRole}
 
                             {officerDistrict
-                                ? ` Â· ${officerDistrict}`
+                                ? ` · ${officerDistrict}`
                                 : ''}
                         </span>
 
@@ -3402,7 +3493,7 @@ function OfficerDashboard() {
 
             {actionError && (
                 <div className="od-notification od-notification-error">
-                    <span>âš ️</span>
+                    <span>⚠️</span>
                     {actionError}
                 </div>
             )}
@@ -3453,7 +3544,7 @@ function OfficerDashboard() {
                 {fetchError && (
 
                     <div className="od-notification od-notification-error">
-                        <span>âš ️</span>
+                        <span>⚠️</span>
                         {fetchError}
                     </div>
 
@@ -3568,11 +3659,19 @@ function OfficerDashboard() {
                                                 app.applicationId
                                             }
                                             className="od-table-row"
-                                            onClick={() =>
-                                                openApplication(
-                                                    app
-                                                )
-                                            }
+                                            onClick={() => {
+                                                const score = Number(app.eligibilityScore);
+                                                const needsDirectDistrictRouting =
+                                                    officerRole === ROLES.FIELD_OFFICER &&
+                                                    app.applicationStatus === 'PENDING' &&
+                                                    score > 80;
+
+                                                // A high-score PENDING application must be routed first;
+                                                // opening it as a Field review would violate the workflow.
+                                                if (!needsDirectDistrictRouting) {
+                                                    openApplication(app);
+                                                }
+                                            }}
                                         >
 
                                             <td>
@@ -3656,13 +3755,20 @@ function OfficerDashboard() {
 
                                                     <button
                                                         type="button"
-                                                        className="..."
+                                                        className="od-open-button"
+                                                        title={
+                                                            Number(app.eligibilityScore) > 80
+                                                                ? 'Route directly to District Officer without Field verification.'
+                                                                : 'Start Field Officer verification.'
+                                                        }
                                                         onClick={(e) => {
                                                             e.stopPropagation();
                                                             handleActionClick(app, 'start', false);
                                                         }}
                                                     >
-                                                        â–¶ Start Verification
+                                                        {Number(app.eligibilityScore) > 80
+                                                            ? 'Route to District →'
+                                                            : '▶ Start Verification'}
                                                     </button>
 
                                                 ) : (
@@ -3674,7 +3780,11 @@ function OfficerDashboard() {
                                                             openApplication(app)
                                                         }
                                                     >
-                                                        Review â†’
+                                                        {officerRole === ROLES.FINANCE_APPROVER
+                                                            ? (app.applicationStatus === 'APPROVED'
+                                                                ? 'Manage Disbursement →'
+                                                                : 'Review →')
+                                                            : 'Review →'}
                                                     </button>
 
                                                 )}

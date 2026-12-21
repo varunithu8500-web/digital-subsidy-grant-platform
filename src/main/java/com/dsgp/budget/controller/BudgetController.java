@@ -12,7 +12,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/admin/budgets")
-@CrossOrigin
 public class BudgetController {
 
     private final BudgetService budgetService;

@@ -1,5 +1,6 @@
 package com.dsgp.authentication.controller;
 
+import com.dsgp.authentication.dto.ForgotPasswordRequest;
 import com.dsgp.authentication.dto.LoginRequest;
 import com.dsgp.authentication.dto.LoginResponse;
 import com.dsgp.authentication.dto.OfficerLoginRequest;
@@ -9,9 +10,11 @@ import com.dsgp.authentication.dto.OfficerResendOtpRequest;
 import com.dsgp.authentication.dto.OtpVerifyRequest;
 import com.dsgp.authentication.dto.OtpVerifyResponse;
 import com.dsgp.authentication.dto.ResendOtpRequest;
+import com.dsgp.authentication.dto.ResetPasswordRequest;
 import com.dsgp.authentication.service.AuthService;
 import com.dsgp.authentication.service.EmailOtpService;
 import com.dsgp.authentication.service.OfficerOtpService;
+import com.dsgp.authentication.service.PasswordResetService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -36,20 +39,23 @@ public class AuthController {
     private final AuthService authService;
     private final EmailOtpService emailOtpService;
     private final OfficerOtpService officerOtpService;
+    private final PasswordResetService passwordResetService;
 
     public AuthController(AuthService authService,
                           EmailOtpService emailOtpService,
-                          OfficerOtpService officerOtpService) {
-        this.authService       = authService;
-        this.emailOtpService   = emailOtpService;
-        this.officerOtpService = officerOtpService;
+                          OfficerOtpService officerOtpService,
+                          PasswordResetService passwordResetService) {
+        this.authService          = authService;
+        this.emailOtpService      = emailOtpService;
+        this.officerOtpService    = officerOtpService;
+        this.passwordResetService = passwordResetService;
     }
 
     // ── Beneficiary login (unchanged) ─────────────────────────────────────────
 
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(
-            @RequestBody LoginRequest request) {
+            @Valid @RequestBody LoginRequest request) {
 
         LoginResponse response = authService.login(request);
 
@@ -234,6 +240,43 @@ public class AuthController {
 
         OtpVerifyResponse response =
                 emailOtpService.resendLoginOtp(request.getEmail());
+
+        if (!response.isSuccess()) {
+            return ResponseEntity.badRequest().body(response);
+        }
+
+        return ResponseEntity.ok(response);
+    }
+
+    // ── Beneficiary password reset ────────────────────────────────────────────
+
+    /**
+     * Requests a password-reset OTP. Always returns HTTP 200 with a generic
+     * message to prevent account enumeration.
+     */
+    @PostMapping("/forgot-password")
+    public ResponseEntity<OtpVerifyResponse> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request) {
+
+        OtpVerifyResponse response =
+                passwordResetService.requestPasswordReset(request.getEmail());
+
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Verifies the reset OTP, updates the BCrypt password, and revokes all
+     * previously issued beneficiary JWTs via {@code tokenVersion}.
+     */
+    @PostMapping("/reset-password")
+    public ResponseEntity<OtpVerifyResponse> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request) {
+
+        OtpVerifyResponse response = passwordResetService.resetPassword(
+                request.getEmail(),
+                request.getOtp(),
+                request.getNewPassword()
+        );
 
         if (!response.isSuccess()) {
             return ResponseEntity.badRequest().body(response);

@@ -20,6 +20,9 @@ public class ApplicationResponse {
     /** Primary key of the created scheme_applications row. */
     private Long applicationId;
 
+    /** Opaque, non-guessable tracking reference for public status lookup. */
+    private String trackingReference;
+
     /** Internal ID of the beneficiary. */
     private Integer beneficiaryId;
 

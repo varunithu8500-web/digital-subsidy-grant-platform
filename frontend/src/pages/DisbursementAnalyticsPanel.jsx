@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { authFetch } from "../services/api";
 import "./DisbursementAnalyticsPanel.css";
 
 const API_BASE = "/api/v1/disbursements";
@@ -26,7 +27,7 @@ export default function DisbursementAnalyticsPanel() {
         setError("");
 
         try {
-            const response = await fetch(`${API_BASE}/analytics`);
+            const response = await authFetch(`${API_BASE}/analytics`, {}, "officer");
 
             if (!response.ok) {
                 throw new Error(
@@ -51,7 +52,7 @@ export default function DisbursementAnalyticsPanel() {
         setError("");
 
         try {
-            const response = await fetch(`${API_BASE}/analytics/export/excel`);
+            const response = await authFetch(`${API_BASE}/analytics/export/excel`, {}, "officer");
 
             if (!response.ok) {
                 throw new Error(
@@ -80,7 +81,7 @@ export default function DisbursementAnalyticsPanel() {
         setError("");
 
         try {
-            const response = await fetch(`${API_BASE}/analytics/export/pdf`);
+            const response = await authFetch(`${API_BASE}/analytics/export/pdf`, {}, "officer");
 
             if (!response.ok) {
                 throw new Error(
