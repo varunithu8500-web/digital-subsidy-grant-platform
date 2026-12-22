@@ -16,14 +16,19 @@ RUN mvn package -DskipTests -B
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
-# Create dedicated non-root user and upload directory
-RUN addgroup -S dsgp && adduser -S dsgp -G dsgp \
+# Create dedicated non-root user and upload directory, and install su-exec for safe privilege drop
+RUN apk add --no-cache su-exec \
+    && addgroup -S dsgp && adduser -S dsgp -G dsgp \
     && mkdir -p /app/uploads \
     && chown -R dsgp:dsgp /app
 
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh \
+    && chmod 755 /usr/local/bin/docker-entrypoint.sh
+
 COPY --from=build --chown=dsgp:dsgp /build/target/digital-subsidy-grant-platform-0.0.1-SNAPSHOT.jar /app/app.jar
 
-USER dsgp
 EXPOSE 8080
 
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+CMD ["java", "-jar", "/app/app.jar"]
