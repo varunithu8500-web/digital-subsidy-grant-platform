@@ -1,10 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { verifyRegistrationOtp, resendRegistrationOtp } from '../services/api';
+import { API_BASE_URL as API_BASE, verifyRegistrationOtp, resendRegistrationOtp } from '../services/api';
 import './Register.css';
-
-/* ── API base ─────────────────────────────────────────────── */
-const API_BASE = '/api/v1';
 
 
 /* ══════════════════════════════════════════════════════════════

@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { authFetch } from '../services/api';
+import { API_BASE_URL as API_BASE, authFetch } from '../services/api';
 import './Eligibility.css';
-
-/* â”€â”€â”€ API base (Vite proxy forwards /api â†’ localhost:8080) â”€â”€â”€ */
-const API_BASE = '/api/v1';
 
 /* â”€â”€â”€ Schemes known to the platform â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 const KNOWN_SCHEMES = [

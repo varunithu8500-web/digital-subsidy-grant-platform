@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { authFetch, downloadProtectedFile } from "../services/api";
+import { API_BASE_URL, authFetch, downloadProtectedFile } from "../services/api";
 import "./DisbursementStagePanel.css";
 
-const API_BASE = "/api/v1/disbursements";
-const DOCUMENT_API_BASE = "/api/v1";
+const API_BASE = `${API_BASE_URL}/disbursements`;
+const DOCUMENT_API_BASE = API_BASE_URL;
 
 
 /*

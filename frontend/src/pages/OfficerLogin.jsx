@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { verifyOfficerOtp, resendOfficerOtp, setOfficerToken } from '../services/api';
+import { API_BASE_URL, verifyOfficerOtp, resendOfficerOtp, setOfficerToken } from '../services/api';
 import './OfficerLogin.css';
 
 /**
@@ -158,7 +158,7 @@ function OfficerLogin({ onOfficerLogin }) {
         try {
 
             const res = await fetch(
-                '/api/v1/auth/officer-login',
+                `${API_BASE_URL}/auth/officer-login`,
                 {
                     method: 'POST',
 

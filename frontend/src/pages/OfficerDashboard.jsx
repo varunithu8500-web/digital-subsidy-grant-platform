@@ -1,7 +1,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { authFetch, clearOfficerSession, downloadProtectedFile } from '../services/api';
+import { API_BASE_URL, authFetch, clearOfficerSession, downloadProtectedFile } from '../services/api';
 import DisbursementStagePanel from "./DisbursementStagePanel";
 import DisbursementAnalyticsPanel from "./DisbursementAnalyticsPanel";
 import './OfficerDashboard.css';
@@ -416,7 +416,7 @@ function getStatusLabel(status) {
 
 async function fetchApplicationsByStatus(status) {
     const res = await authFetch(
-        `/api/v1/applications?status=${status}`,
+        `${API_BASE_URL}/applications?status=${status}`,
         {},
         'officer'
     );
@@ -432,7 +432,7 @@ async function fetchApplicationsByStatus(status) {
 
 async function fetchVerificationStatus(applicationId) {
     const res = await authFetch(
-        `/api/v1/verification/applications/${applicationId}`,
+        `${API_BASE_URL}/verification/applications/${applicationId}`,
         {},
         'officer'
     );
@@ -451,7 +451,7 @@ async function fetchVerificationCriteria(
     stage
 ) {
     const res = await authFetch(
-        `/api/v1/verification/applications/${applicationId}/criteria?stage=${stage}`,
+        `${API_BASE_URL}/verification/applications/${applicationId}/criteria?stage=${stage}`,
         {},
         'officer'
     );
@@ -486,7 +486,7 @@ async function updateVerificationCriterion(
     }
 
     const res = await authFetch(
-        `/api/v1/verification/applications/${applicationId}/criteria/${criterionId}`,
+        `${API_BASE_URL}/verification/applications/${applicationId}/criteria/${criterionId}`,
         {
             method: 'PATCH',
             headers: {
@@ -530,7 +530,7 @@ async function postVerificationAction(
     }
 
     const res = await authFetch(
-        `/api/v1/verification/applications/${applicationId}/${action}`,
+        `${API_BASE_URL}/verification/applications/${applicationId}/${action}`,
         {
             method: 'POST',
             headers: {
@@ -556,7 +556,7 @@ async function postVerificationAction(
 
 async function fetchBeneficiary(beneficiaryId) {
     const res = await authFetch(
-        `/api/v1/beneficiaries/${beneficiaryId}`,
+        `${API_BASE_URL}/beneficiaries/${beneficiaryId}`,
         {},
         'officer'
     );
@@ -578,7 +578,7 @@ async function fetchBeneficiaryDocuments(
     beneficiaryId
 ) {
     const res = await authFetch(
-        `/api/v1/beneficiaries/${beneficiaryId}/documents`,
+        `${API_BASE_URL}/beneficiaries/${beneficiaryId}/documents`,
         {},
         'officer'
     );
@@ -1218,7 +1218,7 @@ function CriterionCard({
                                                 event.preventDefault();
                                                 try {
                                                     await downloadProtectedFile(
-                                                        `/api/v1/beneficiaries/${beneficiary?.id}/documents/${doc.id}/download`,
+                                                        `${API_BASE_URL}/beneficiaries/${beneficiary?.id}/documents/${doc.id}/download`,
                                                         {
                                                             sessionType: 'officer',
                                                             fallbackFileName:
@@ -1330,7 +1330,7 @@ function CriterionCard({
                                                 event.preventDefault();
                                                 try {
                                                     await downloadProtectedFile(
-                                                        `/api/v1/beneficiaries/${beneficiary?.id}/documents/${doc.id}/download`,
+                                                        `${API_BASE_URL}/beneficiaries/${beneficiary?.id}/documents/${doc.id}/download`,
                                                         {
                                                             sessionType: 'officer',
                                                             fallbackFileName:
@@ -1560,7 +1560,7 @@ function RoleEvidenceWorkspace({
                                         event.preventDefault();
                                         try {
                                             await downloadProtectedFile(
-                                                `/api/v1/beneficiaries/${beneficiary?.id}/documents/${doc.id}/download`,
+                                                `${API_BASE_URL}/beneficiaries/${beneficiary?.id}/documents/${doc.id}/download`,
                                                 {
                                                     sessionType: 'officer',
                                                     fallbackFileName:

@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { authFetch, clearOfficerSession } from '../services/api';
+import { API_BASE_URL as API_BASE, authFetch, clearOfficerSession } from '../services/api';
 import './AdminDashboard.css';
-
-const API_BASE = '/api/v1';
 
 function AdminDashboard() {
     const navigate = useNavigate();

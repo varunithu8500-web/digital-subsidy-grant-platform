@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { authFetch } from "../services/api";
+import { API_BASE_URL, authFetch } from "../services/api";
 import "./DisbursementAnalyticsPanel.css";
 
-const API_BASE = "/api/v1/disbursements";
+const API_BASE = `${API_BASE_URL}/disbursements`;
 
 function formatAmount(value) {
     if (value === null || value === undefined || value === "") {

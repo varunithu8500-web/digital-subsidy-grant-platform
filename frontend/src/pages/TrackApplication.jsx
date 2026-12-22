@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { authFetch, getBeneficiaryToken } from '../services/api';
+import { API_BASE_URL, authFetch, getBeneficiaryToken } from '../services/api';
 import './TrackApplication.css';
 
 // ── Status & stage display helpers ────────────────────────────────────────────
@@ -113,7 +113,7 @@ function TrackApplication() {
 
         try {
             const res = await fetch(
-                `/api/v1/public/tracking/${encodeURIComponent(normalized)}`
+                `${API_BASE_URL}/public/tracking/${encodeURIComponent(normalized)}`
             );
 
             if (res.status === 404) {
@@ -159,7 +159,7 @@ function TrackApplication() {
 
         try {
             const res = await authFetch(
-                `/api/v1/verification/applications/${encodeURIComponent(trimmed)}`,
+                `${API_BASE_URL}/verification/applications/${encodeURIComponent(trimmed)}`,
                 {},
                 'beneficiary'
             );

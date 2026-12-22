@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { authFetch, getBeneficiaryById } from '../services/api';
+import { API_BASE_URL as API_BASE, authFetch, getBeneficiaryById } from '../services/api';
 import './Profile.css';
-
-const API_BASE = '/api/v1';
 
 function Profile() {
     const navigate = useNavigate();

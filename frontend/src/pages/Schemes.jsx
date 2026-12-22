@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { API_BASE_URL } from '../services/api';
 import './Schemes.css';
 
 function Schemes() {
@@ -31,7 +32,7 @@ function Schemes() {
                 setError('');
 
                 const response = await fetch(
-                    '/api/v1/schemes'
+                    `${API_BASE_URL}/schemes`
                 );
 
                 if (!response.ok) {
