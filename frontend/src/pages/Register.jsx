@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { API_BASE_URL as API_BASE, verifyRegistrationOtp, resendRegistrationOtp } from '../services/api';
+import {
+    VILLAGE_TEXT_PLACEHOLDER,
+    getVillageFieldMode,
+    preserveVillageValue
+} from '../utils/villageField';
 import './Register.css';
 
 
@@ -100,10 +105,6 @@ function validate(formData) {
         errors.push('Social category is required.');
     }
 
-    if (!formData.village) {
-        errors.push('Village is required.');
-    }
-
     if (!formData.taluka) {
         errors.push('Taluka is required.');
     }
@@ -201,6 +202,8 @@ function Register() {
     const [districts, setDistricts] = useState([]);
     const [talukas, setTalukas] = useState([]);
     const [villages, setVillages] = useState([]);
+    const [villagesLoaded, setVillagesLoaded] = useState(false);
+    const [villagesError, setVillagesError] = useState('');
 
     const [loading, setLoading] = useState(false);
     const [clientErrors, setClientErrors] = useState([]);
@@ -411,6 +414,8 @@ function Register() {
 
         if (!formData.taluka) {
             setVillages([]);
+            setVillagesLoaded(false);
+            setVillagesError('');
             return;
         }
 
@@ -424,6 +429,8 @@ function Register() {
 
         const loadVillages = async () => {
 
+            setVillagesLoaded(false);
+            setVillagesError('');
             setLocationLoading(prev => ({
                 ...prev,
                 villages: true
@@ -440,17 +447,25 @@ function Register() {
                 }
 
                 const data = await res.json();
+                const list = Array.isArray(data) ? data : [];
 
-                setVillages(data);
+                setVillages(list);
+                setVillagesLoaded(true);
+                setFormData(prev => {
+                    const nextVillage = preserveVillageValue(prev.village, list);
+                    return nextVillage === prev.village
+                        ? prev
+                        : { ...prev, village: nextVillage };
+                });
 
             } catch (error) {
 
                 console.error('Error loading villages:', error);
 
                 setVillages([]);
-
-                setServerError(
-                    'Could not load villages.'
+                setVillagesLoaded(false);
+                setVillagesError(
+                    'Could not load villages. You can enter it manually.'
                 );
 
             } finally {
@@ -1221,40 +1236,76 @@ function Register() {
                             <div className="register-form-group">
 
                                 <label htmlFor="village">
-                                    Village <span>*</span>
+                                    Village / Town / City
                                 </label>
 
-                                <select
-                                    id="village"
-                                    name="village"
-                                    value={formData.village}
-                                    onChange={handleChange}
-                                    required
-                                    disabled={
-                                        !formData.taluka ||
-                                        locationLoading.villages
+                                {(() => {
+                                    const villageMode = getVillageFieldMode({
+                                        taluka: formData.taluka,
+                                        isLoading: locationLoading.villages,
+                                        hasLoaded: villagesLoaded,
+                                        hasError: Boolean(villagesError),
+                                        villages
+                                    });
+
+                                    if (villageMode === 'text' || villageMode === 'error') {
+                                        return (
+                                            <>
+                                                <input
+                                                    type="text"
+                                                    id="village"
+                                                    name="village"
+                                                    value={formData.village}
+                                                    onChange={handleChange}
+                                                    placeholder={VILLAGE_TEXT_PLACEHOLDER}
+                                                    maxLength={100}
+                                                />
+                                                {villageMode === 'error' && (
+                                                    <small
+                                                        role="alert"
+                                                        className="register-field-error"
+                                                        style={{ color: '#b42318', display: 'block', marginTop: '4px' }}
+                                                    >
+                                                        {villagesError}
+                                                    </small>
+                                                )}
+                                            </>
+                                        );
                                     }
-                                >
 
-                                    <option value="">
-                                        {locationLoading.villages
-                                            ? 'Loading villages...'
-                                            : !formData.taluka
-                                                ? 'Select taluka first'
-                                                : 'Select village'
-                                        }
-                                    </option>
-
-                                    {villages.map((village) => (
-                                        <option
-                                            key={village.id}
-                                            value={village.name}
+                                    return (
+                                        <select
+                                            id="village"
+                                            name="village"
+                                            value={formData.village}
+                                            onChange={handleChange}
+                                            disabled={
+                                                villageMode === 'disabled' ||
+                                                villageMode === 'loading'
+                                            }
                                         >
-                                            {village.name}
-                                        </option>
-                                    ))}
 
-                                </select>
+                                            <option value="">
+                                                {villageMode === 'loading'
+                                                    ? 'Loading villages...'
+                                                    : !formData.taluka
+                                                        ? 'Select taluka first'
+                                                        : 'Select village'
+                                                }
+                                            </option>
+
+                                            {villages.map((village) => (
+                                                <option
+                                                    key={village.id}
+                                                    value={village.name}
+                                                >
+                                                    {village.name}
+                                                </option>
+                                            ))}
+
+                                        </select>
+                                    );
+                                })()}
 
                             </div>
 
