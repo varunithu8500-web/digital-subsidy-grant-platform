@@ -352,7 +352,7 @@ class RoleBasedAccessControlTest {
         }
 
         @Test
-        @DisplayName("Criteria PATCH allows FIELD_OFFICER and DISTRICT_OFFICER, denies FINANCE_APPROVER and BENEFICIARY")
+        @DisplayName("Criteria PATCH allows FIELD_OFFICER, DISTRICT_OFFICER, and FINANCE_APPROVER; denies BENEFICIARY and ADMIN")
         void criteriaPatch_roleBoundaries() throws Exception {
             String body = "{\"performedBy\":\"officer\",\"status\":\"VERIFIED\"}";
 
@@ -367,9 +367,13 @@ class RoleBasedAccessControlTest {
             mockMvc.perform(patch("/verification/applications/1/criteria/1")
                             .header(HttpHeaders.AUTHORIZATION, tokenForOfficer(OfficerRole.FINANCE_APPROVER))
                             .contentType(MediaType.APPLICATION_JSON).content(body))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isOk());
             mockMvc.perform(patch("/verification/applications/1/criteria/1")
                             .header(HttpHeaders.AUTHORIZATION, tokenForBeneficiary())
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(patch("/verification/applications/1/criteria/1")
+                            .header(HttpHeaders.AUTHORIZATION, tokenForOfficer(OfficerRole.ADMIN))
                             .contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isForbidden());
         }

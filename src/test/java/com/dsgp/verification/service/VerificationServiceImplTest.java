@@ -2268,5 +2268,82 @@ class VerificationServiceImplTest {
             assertThat(application.getApplicationStatus())
                     .isEqualTo("UNDER_REVIEW");
         }
+
+        @Test
+        @DisplayName("FINANCE_APPROVER can update FINANCE-stage criterion")
+        void financeApproverCanUpdateFinanceCriterion() {
+            SchemeApplication application = application("DISTRICT_APPROVED");
+            VerificationCriterion crit = criterion(
+                    application,
+                    VerificationStage.FINANCE,
+                    9,
+                    VerificationCriterionStatus.PENDING
+            );
+            given(applicationRepository.findById(APP_ID)).willReturn(Optional.of(application));
+            given(verificationCriterionRepository.findById(9L)).willReturn(Optional.of(crit));
+            given(verificationCriterionRepository.save(any(VerificationCriterion.class)))
+                    .willAnswer(inv -> inv.getArgument(0));
+            mockOfficer("finance.officer", OfficerRole.FINANCE_APPROVER);
+
+            VerificationCriterionUpdateRequest req = new VerificationCriterionUpdateRequest();
+            req.setPerformedBy("finance.officer");
+            req.setStatus(VerificationCriterionStatus.VERIFIED);
+
+            VerificationCriterionResponse res = service.updateCriterion(APP_ID, 9L, req);
+
+            assertThat(res.getStatus()).isEqualTo(VerificationCriterionStatus.VERIFIED);
+            assertThat(crit.getStatus()).isEqualTo(VerificationCriterionStatus.VERIFIED);
+        }
+
+        @Test
+        @DisplayName("FINANCE_APPROVER cannot update FIELD or DISTRICT criterion")
+        void financeApproverCannotUpdateFieldOrDistrictCriterion() {
+            SchemeApplication application = application("UNDER_REVIEW");
+            VerificationCriterion fieldCrit = criterion(
+                    application, VerificationStage.FIELD, 10, VerificationCriterionStatus.PENDING);
+            VerificationCriterion districtCrit = criterion(
+                    application, VerificationStage.DISTRICT, 11, VerificationCriterionStatus.PENDING);
+            given(applicationRepository.findById(APP_ID)).willReturn(Optional.of(application));
+            given(verificationCriterionRepository.findById(10L)).willReturn(Optional.of(fieldCrit));
+            given(verificationCriterionRepository.findById(11L)).willReturn(Optional.of(districtCrit));
+            mockOfficer("finance.officer", OfficerRole.FINANCE_APPROVER);
+
+            VerificationCriterionUpdateRequest req = new VerificationCriterionUpdateRequest();
+            req.setPerformedBy("finance.officer");
+            req.setStatus(VerificationCriterionStatus.VERIFIED);
+
+            assertThatThrownBy(() -> service.updateCriterion(APP_ID, 10L, req))
+                    .isInstanceOf(InvalidVerificationTransitionException.class)
+                    .hasMessageContaining("Field Officer");
+            assertThatThrownBy(() -> service.updateCriterion(APP_ID, 11L, req))
+                    .isInstanceOf(InvalidVerificationTransitionException.class)
+                    .hasMessageContaining("District Officer");
+        }
+
+        @Test
+        @DisplayName("FIELD_OFFICER and DISTRICT_OFFICER cannot update FINANCE criterion")
+        void fieldAndDistrictOfficersCannotUpdateFinanceCriterion() {
+            SchemeApplication application = application("DISTRICT_APPROVED");
+            VerificationCriterion financeCrit = criterion(
+                    application, VerificationStage.FINANCE, 12, VerificationCriterionStatus.PENDING);
+            given(applicationRepository.findById(APP_ID)).willReturn(Optional.of(application));
+            given(verificationCriterionRepository.findById(12L)).willReturn(Optional.of(financeCrit));
+
+            VerificationCriterionUpdateRequest fieldReq = new VerificationCriterionUpdateRequest();
+            fieldReq.setPerformedBy("field.officer");
+            fieldReq.setStatus(VerificationCriterionStatus.VERIFIED);
+            mockOfficer("field.officer", OfficerRole.FIELD_OFFICER);
+            assertThatThrownBy(() -> service.updateCriterion(APP_ID, 12L, fieldReq))
+                    .isInstanceOf(InvalidVerificationTransitionException.class)
+                    .hasMessageContaining("Finance Approver");
+
+            VerificationCriterionUpdateRequest districtReq = new VerificationCriterionUpdateRequest();
+            districtReq.setPerformedBy("district.officer");
+            districtReq.setStatus(VerificationCriterionStatus.VERIFIED);
+            mockOfficer("district.officer", OfficerRole.DISTRICT_OFFICER);
+            assertThatThrownBy(() -> service.updateCriterion(APP_ID, 12L, districtReq))
+                    .isInstanceOf(InvalidVerificationTransitionException.class)
+                    .hasMessageContaining("Finance Approver");
+        }
     }
 }

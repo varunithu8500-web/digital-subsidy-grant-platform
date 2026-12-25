@@ -143,7 +143,7 @@ public class SecurityConfig {
                                 ).hasAnyRole(allOfficers)
                                 .requestMatchers(HttpMethod.PATCH,
                                         "/verification/applications/*/criteria/*"
-                                ).hasAnyRole("FIELD_OFFICER", "DISTRICT_OFFICER")
+                                ).hasAnyRole("FIELD_OFFICER", "DISTRICT_OFFICER", "FINANCE_APPROVER")
                                 .requestMatchers(HttpMethod.PATCH,
                                         "/beneficiaries/*/verify-identity"
                                 ).hasAnyRole("FIELD_OFFICER", "DISTRICT_OFFICER", "ADMIN")
