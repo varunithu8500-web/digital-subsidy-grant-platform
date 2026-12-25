@@ -4,6 +4,7 @@ import {
     ANALYTICS_ALLOWED_ROLES,
     DISTRICT_APPROVAL_STATUSES,
     canViewDisbursementAnalytics,
+    canViewPendingStageDocuments,
     canDistrictOfficerApprove
 } from './roleAccess.js';
 
@@ -98,4 +99,14 @@ test('hides District Approve for ADMIN on DISTRICT_REVIEW', () => {
         }),
         false
     );
+});
+
+test('allows Pending Stage Documents queue for FINANCE_APPROVER only', () => {
+    assert.equal(canViewPendingStageDocuments('FINANCE_APPROVER'), true);
+    assert.equal(canViewPendingStageDocuments('ADMIN'), false);
+    assert.equal(canViewPendingStageDocuments('DISTRICT_OFFICER'), false);
+    assert.equal(canViewPendingStageDocuments('FIELD_OFFICER'), false);
+    assert.equal(canViewPendingStageDocuments('BENEFICIARY'), false);
+    assert.equal(canViewPendingStageDocuments(null), false);
+    assert.equal(canViewPendingStageDocuments(undefined), false);
 });

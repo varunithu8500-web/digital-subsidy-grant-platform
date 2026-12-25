@@ -18,6 +18,14 @@ export function canViewDisbursementAnalytics(role) {
 }
 
 /**
+ * Matches backend SecurityConfig rule for GET /disbursements/stages/pending-documents:
+ * allowed for FINANCE_APPROVER only.
+ */
+export function canViewPendingStageDocuments(role) {
+    return role === 'FINANCE_APPROVER';
+}
+
+/**
  * Matches backend VerificationServiceImpl.approveAtDistrict rules:
  * DISTRICT_OFFICER only, status in [ESCALATED, DISTRICT_REVIEW],
  * and all verification criteria completed (totalCriteria > 0 && verifiedCount === totalCriteria).

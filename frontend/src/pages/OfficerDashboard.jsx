@@ -4,8 +4,10 @@ import { useNavigate } from 'react-router-dom';
 import { API_BASE_URL, authFetch, clearOfficerSession, downloadProtectedFile } from '../services/api';
 import DisbursementStagePanel from "./DisbursementStagePanel";
 import DisbursementAnalyticsPanel from "./DisbursementAnalyticsPanel";
+import PendingStageDocumentsPanel from "./PendingStageDocumentsPanel";
 import {
     canViewDisbursementAnalytics,
+    canViewPendingStageDocuments,
     canDistrictOfficerApprove
 } from "../utils/roleAccess";
 import './OfficerDashboard.css';
@@ -3807,6 +3809,21 @@ function OfficerDashboard() {
 
                     </section>
 
+                )}
+
+                {canViewPendingStageDocuments(officerRole) && (
+                    <PendingStageDocumentsPanel
+                        onSelectApplication={(applicationId) => {
+                            const match = (applications || []).find(
+                                (a) => Number(a.applicationId ?? a.id) === Number(applicationId)
+                            );
+                            if (match) {
+                                openApplication(match);
+                                return true;
+                            }
+                            return false;
+                        }}
+                    />
                 )}
 
                 {/* â”€â”€ DISBURSEMENT ANALYTICS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}

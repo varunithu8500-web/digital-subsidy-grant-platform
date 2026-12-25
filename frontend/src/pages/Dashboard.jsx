@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { API_BASE_URL, authFetch, clearBeneficiarySession } from '../services/api';
+import { formatUnreadNotificationBadge } from '../utils/notificationState';
 import '../App.css';
 import './Dashboard.css';
 
@@ -9,6 +10,7 @@ function Dashboard({ onLogout }) {
     const navigate = useNavigate();
 
     const [beneficiary, setBeneficiary] = useState(null);
+    const [unreadCount, setUnreadCount] = useState(0);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -39,6 +41,23 @@ function Dashboard({ onLogout }) {
                 const data = await response.json();
 
                 setBeneficiary(data);
+
+                try {
+                    const notifRes = await authFetch(
+                        `${API_BASE_URL}/notifications/beneficiary/${beneficiaryId}/unread-count`,
+                        {},
+                        'beneficiary'
+                    );
+                    if (notifRes.ok) {
+                        const rawCount = await notifRes.json();
+                        const parsed = Number(rawCount);
+                        if (Number.isFinite(parsed)) {
+                            setUnreadCount(Math.max(0, parsed));
+                        }
+                    }
+                } catch (notifErr) {
+                    console.error('Unread count error:', notifErr);
+                }
 
             } catch (error) {
 
@@ -104,6 +123,14 @@ function Dashboard({ onLogout }) {
 
 
                     <div className="dashboard-header-actions">
+
+                        <Link
+                            to="/notifications"
+                            className="dashboard-home-link"
+                            aria-label={formatUnreadNotificationBadge(unreadCount).ariaLabel}
+                        >
+                            {formatUnreadNotificationBadge(unreadCount).label}
+                        </Link>
 
                         <Link
                             to="/"
