@@ -276,4 +276,79 @@ class OwnershipAuthorizationTest {
             assertThatCode(() -> authz.requireNotificationOwner(50L)).doesNotThrowAnyException();
         }
     }
+
+    @Nested
+    @DisplayName("Read-only transaction boundary & district access regression tests")
+    class ReadOnlyTransactionAndDistrictRegression {
+
+        @Test
+        @DisplayName("OwnershipAuthorizationService declares class-level @Transactional(readOnly = true)")
+        void serviceDeclaresReadOnlyTransactionAtClassLevel() {
+            org.springframework.transaction.annotation.Transactional tx =
+                    OwnershipAuthorizationService.class.getAnnotation(
+                            org.springframework.transaction.annotation.Transactional.class);
+
+            org.assertj.core.api.Assertions.assertThat(tx).isNotNull();
+            org.assertj.core.api.Assertions.assertThat(tx.readOnly()).isTrue();
+        }
+
+        @Test
+        @DisplayName("requireApplicationAccess and requireOfficerDistrictAccessForApplication allow matching district")
+        void matchingDistrict_allowed() {
+            OwnershipAuthorizationService authz = service(true);
+            SchemeApplication app = SchemeApplication.builder()
+                    .id(100L)
+                    .beneficiary(Beneficiary.builder().id(10).district("Salem").build())
+                    .applicationStatus("DISTRICT_REVIEW")
+                    .build();
+            given(schemeApplicationRepository.findById(100L))
+                    .willReturn(Optional.of(app));
+            given(officerRepository.findById(3L))
+                    .willReturn(Optional.of(Officer.builder().id(3L).district("Salem").build()));
+
+            authenticate(officer(3L, "DISTRICT_OFFICER"));
+            assertThatCode(() -> authz.requireApplicationAccess(100L)).doesNotThrowAnyException();
+            assertThatCode(() -> authz.requireOfficerDistrictAccessForApplication(100L)).doesNotThrowAnyException();
+            assertThatCode(() -> authz.requireStageDocumentAccess(10, 100L)).doesNotThrowAnyException();
+        }
+
+        @Test
+        @DisplayName("requireApplicationAccess and requireOfficerDistrictAccessForApplication deny district mismatch")
+        void districtMismatch_denied() {
+            OwnershipAuthorizationService authz = service(true);
+            SchemeApplication app = SchemeApplication.builder()
+                    .id(100L)
+                    .beneficiary(Beneficiary.builder().id(10).district("Salem").build())
+                    .applicationStatus("DISTRICT_REVIEW")
+                    .build();
+            given(schemeApplicationRepository.findById(100L))
+                    .willReturn(Optional.of(app));
+            given(officerRepository.findById(7L))
+                    .willReturn(Optional.of(Officer.builder().id(7L).district("Tiruvallur").build()));
+
+            authenticate(officer(7L, "FIELD_OFFICER"));
+            assertThatThrownBy(() -> authz.requireApplicationAccess(100L))
+                    .isInstanceOf(AccessDeniedException.class);
+            assertThatThrownBy(() -> authz.requireOfficerDistrictAccessForApplication(100L))
+                    .isInstanceOf(AccessDeniedException.class);
+            assertThatThrownBy(() -> authz.requireStageDocumentAccess(10, 100L))
+                    .isInstanceOf(AccessDeniedException.class);
+        }
+
+        @Test
+        @DisplayName("requireApplicationAccess denies unauthorized beneficiary and finance approver on non-finance status")
+        void unauthorizedAccess_denied() {
+            OwnershipAuthorizationService authz = service(true);
+            given(schemeApplicationRepository.findById(100L))
+                    .willReturn(Optional.of(application(100L, 10, "DISTRICT_REVIEW")));
+
+            authenticate(beneficiary(99L, "other@example.com"));
+            assertThatThrownBy(() -> authz.requireApplicationAccess(100L))
+                    .isInstanceOf(AccessDeniedException.class);
+
+            authenticate(officer(5L, "FINANCE_APPROVER"));
+            assertThatThrownBy(() -> authz.requireApplicationAccess(100L))
+                    .isInstanceOf(AccessDeniedException.class);
+        }
+    }
 }

@@ -40,6 +40,7 @@ import java.util.stream.Collectors;
  * checks are bypassed to preserve existing unauthenticated local testing.
  */
 @Service
+@Transactional(readOnly = true)
 public class OwnershipAuthorizationService {
 
     private static final Set<String> REVIEW_OFFICER_ROLES = Set.of(
