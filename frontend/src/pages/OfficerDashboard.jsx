@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { API_BASE_URL, authFetch, clearOfficerSession, downloadProtectedFile } from '../services/api';
 import DisbursementStagePanel from "./DisbursementStagePanel";
 import DisbursementAnalyticsPanel from "./DisbursementAnalyticsPanel";
+import { canViewDisbursementAnalytics } from "../utils/roleAccess";
 import './OfficerDashboard.css';
 
 // ============================================================================
@@ -3805,7 +3806,9 @@ function OfficerDashboard() {
                 )}
 
                 {/* â”€â”€ DISBURSEMENT ANALYTICS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
-                <DisbursementAnalyticsPanel />
+                {canViewDisbursementAnalytics(officerRole) && (
+                    <DisbursementAnalyticsPanel />
+                )}
 
             </main>
 
