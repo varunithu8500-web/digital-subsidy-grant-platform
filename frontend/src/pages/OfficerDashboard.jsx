@@ -4,7 +4,10 @@ import { useNavigate } from 'react-router-dom';
 import { API_BASE_URL, authFetch, clearOfficerSession, downloadProtectedFile } from '../services/api';
 import DisbursementStagePanel from "./DisbursementStagePanel";
 import DisbursementAnalyticsPanel from "./DisbursementAnalyticsPanel";
-import { canViewDisbursementAnalytics } from "../utils/roleAccess";
+import {
+    canViewDisbursementAnalytics,
+    canDistrictOfficerApprove
+} from "../utils/roleAccess";
 import './OfficerDashboard.css';
 
 // ============================================================================
@@ -1710,11 +1713,12 @@ function ApplicationReview({
         totalCriteria > 0 &&
         verifiedCount === totalCriteria;
 
-    const canDistrictApprove =
-        officerRole === ROLES.DISTRICT_OFFICER &&
-        app.applicationStatus === 'ESCALATED' &&
-        totalCriteria > 0 &&
-        verifiedCount === totalCriteria;
+    const canDistrictApprove = canDistrictOfficerApprove({
+        officerRole,
+        applicationStatus: app.applicationStatus,
+        totalCriteria,
+        verifiedCount
+    });
 
     const isApproved =
         app.applicationStatus === 'APPROVED';

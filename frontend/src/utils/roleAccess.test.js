@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     ANALYTICS_ALLOWED_ROLES,
-    canViewDisbursementAnalytics
+    DISTRICT_APPROVAL_STATUSES,
+    canViewDisbursementAnalytics,
+    canDistrictOfficerApprove
 } from './roleAccess.js';
 
 test('allows exactly ADMIN, FINANCE_APPROVER, and DISTRICT_OFFICER', () => {
@@ -26,4 +28,74 @@ test('denies BENEFICIARY, null, undefined, empty, and unknown roles', () => {
     assert.equal(canViewDisbursementAnalytics(null), false);
     assert.equal(canViewDisbursementAnalytics(undefined), false);
     assert.equal(canViewDisbursementAnalytics('field_officer'), false);
+});
+
+test('allows District Approve for DISTRICT_OFFICER on DISTRICT_REVIEW when all criteria verified', () => {
+    assert.deepEqual(DISTRICT_APPROVAL_STATUSES, ['ESCALATED', 'DISTRICT_REVIEW']);
+    assert.equal(
+        canDistrictOfficerApprove({
+            officerRole: 'DISTRICT_OFFICER',
+            applicationStatus: 'DISTRICT_REVIEW',
+            totalCriteria: 5,
+            verifiedCount: 5
+        }),
+        true
+    );
+});
+
+test('allows District Approve for DISTRICT_OFFICER on ESCALATED when all criteria verified', () => {
+    assert.equal(
+        canDistrictOfficerApprove({
+            officerRole: 'DISTRICT_OFFICER',
+            applicationStatus: 'ESCALATED',
+            totalCriteria: 5,
+            verifiedCount: 5
+        }),
+        true
+    );
+});
+
+test('hides District Approve for DISTRICT_OFFICER on DISTRICT_REVIEW with incomplete or zero criteria', () => {
+    assert.equal(
+        canDistrictOfficerApprove({
+            officerRole: 'DISTRICT_OFFICER',
+            applicationStatus: 'DISTRICT_REVIEW',
+            totalCriteria: 5,
+            verifiedCount: 4
+        }),
+        false
+    );
+    assert.equal(
+        canDistrictOfficerApprove({
+            officerRole: 'DISTRICT_OFFICER',
+            applicationStatus: 'DISTRICT_REVIEW',
+            totalCriteria: 0,
+            verifiedCount: 0
+        }),
+        false
+    );
+});
+
+test('hides District Approve for FIELD_OFFICER on DISTRICT_REVIEW', () => {
+    assert.equal(
+        canDistrictOfficerApprove({
+            officerRole: 'FIELD_OFFICER',
+            applicationStatus: 'DISTRICT_REVIEW',
+            totalCriteria: 5,
+            verifiedCount: 5
+        }),
+        false
+    );
+});
+
+test('hides District Approve for ADMIN on DISTRICT_REVIEW', () => {
+    assert.equal(
+        canDistrictOfficerApprove({
+            officerRole: 'ADMIN',
+            applicationStatus: 'DISTRICT_REVIEW',
+            totalCriteria: 5,
+            verifiedCount: 5
+        }),
+        false
+    );
 });
