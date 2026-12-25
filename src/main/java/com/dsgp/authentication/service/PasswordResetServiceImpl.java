@@ -9,8 +9,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import com.dsgp.notification.mail.EmailDeliveryService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,7 +49,7 @@ public class PasswordResetServiceImpl implements PasswordResetService {
     private final BeneficiaryRepository beneficiaryRepository;
     private final PasswordResetTokenRepository tokenRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JavaMailSender mailSender;
+    private final EmailDeliveryService emailDeliveryService;
 
     @Value("${app.otp.from-address:no-reply@dsgp.gov.in}")
     private String fromAddress = "no-reply@dsgp.gov.in";
@@ -234,23 +233,23 @@ public class PasswordResetServiceImpl implements PasswordResetService {
     }
 
     private void dispatchResetEmail(String toEmail, String fullName, String otp) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(fromAddress);
-        message.setTo(toEmail);
-        message.setSubject("DSGP - Your Password Reset Code");
-        message.setText(String.format(
-                "Dear %s,%n%n" +
-                "We received a request to reset the password for your DSGP account.%n%n" +
-                "Your password reset code is:%n%n" +
-                "    %s%n%n" +
-                "This code is valid for %d minutes.%n%n" +
-                "If you did not request a password reset, please ignore this email.%n%n" +
-                "-- DSGP Support Team",
-                fullName != null ? fullName : "Beneficiary",
-                otp,
-                expiryMinutes
-        ));
-        mailSender.send(message);
+        emailDeliveryService.send(
+                fromAddress,
+                toEmail,
+                "DSGP - Your Password Reset Code",
+                String.format(
+                        "Dear %s,%n%n" +
+                        "We received a request to reset the password for your DSGP account.%n%n" +
+                        "Your password reset code is:%n%n" +
+                        "    %s%n%n" +
+                        "This code is valid for %d minutes.%n%n" +
+                        "If you did not request a password reset, please ignore this email.%n%n" +
+                        "-- DSGP Support Team",
+                        fullName != null ? fullName : "Beneficiary",
+                        otp,
+                        expiryMinutes
+                )
+        );
     }
 
     private String maskEmail(String email) {

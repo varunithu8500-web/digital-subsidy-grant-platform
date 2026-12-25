@@ -16,8 +16,7 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import com.dsgp.notification.mail.EmailDeliveryService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -29,6 +28,7 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.*;
 
 /**
@@ -45,7 +45,7 @@ class OfficerOtpServiceImplTest {
     private OfficerRepository officerRepository;
 
     @Mock
-    private JavaMailSender mailSender;
+    private EmailDeliveryService emailDeliveryService;
 
     @Spy
     private PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
@@ -64,9 +64,9 @@ class OfficerOtpServiceImplTest {
         ReflectionTestUtils.setField(service, "maxOtpAttempts",        5);
     }
 
-    private String extractOtpFromMail(SimpleMailMessage msg) {
+    private String extractOtpFromBody(String body) {
         Matcher matcher = Pattern.compile("(?m)^\\s+(\\d{6})\\s*$")
-                .matcher(msg.getText() != null ? msg.getText() : "");
+                .matcher(body != null ? body : "");
         assertThat(matcher.find()).as("Expected 6-digit OTP in email body").isTrue();
         return matcher.group(1);
     }
@@ -105,11 +105,11 @@ class OfficerOtpServiceImplTest {
             ArgumentCaptor<Officer> captor = ArgumentCaptor.forClass(Officer.class);
             then(officerRepository).should().save(captor.capture());
 
-            ArgumentCaptor<SimpleMailMessage> msgCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
-            then(mailSender).should().send(msgCaptor.capture());
+            ArgumentCaptor<String> msgCaptor = ArgumentCaptor.forClass(String.class);
+            then(emailDeliveryService).should().send(anyString(), anyString(), anyString(), msgCaptor.capture());
 
             Officer saved = captor.getValue();
-            String mailedOtp = extractOtpFromMail(msgCaptor.getValue());
+            String mailedOtp = extractOtpFromBody(msgCaptor.getValue());
             assertThat(saved.getOtpCode())
                     .isNotNull()
                     .startsWith("$2")
@@ -144,7 +144,7 @@ class OfficerOtpServiceImplTest {
 
             service.sendOtp(1L);
 
-            then(mailSender).should().send(any(SimpleMailMessage.class));
+            then(emailDeliveryService).should().send(anyString(), anyString(), anyString(), anyString());
         }
 
         @Test
@@ -156,7 +156,7 @@ class OfficerOtpServiceImplTest {
                     .isInstanceOf(IllegalArgumentException.class);
 
             then(officerRepository).should(never()).save(any());
-            then(mailSender).shouldHaveNoInteractions();
+            then(emailDeliveryService).shouldHaveNoInteractions();
         }
 
         @Test
@@ -171,7 +171,7 @@ class OfficerOtpServiceImplTest {
                     .hasMessageContaining("email");
 
             then(officerRepository).should(never()).save(any());
-            then(mailSender).shouldHaveNoInteractions();
+            then(emailDeliveryService).shouldHaveNoInteractions();
         }
 
         @Test
@@ -191,11 +191,11 @@ class OfficerOtpServiceImplTest {
             ArgumentCaptor<Officer> captor = ArgumentCaptor.forClass(Officer.class);
             then(officerRepository).should().save(captor.capture());
 
-            ArgumentCaptor<SimpleMailMessage> msgCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
-            then(mailSender).should().send(msgCaptor.capture());
+            ArgumentCaptor<String> msgCaptor = ArgumentCaptor.forClass(String.class);
+            then(emailDeliveryService).should().send(anyString(), anyString(), anyString(), msgCaptor.capture());
 
             Officer saved = captor.getValue();
-            String mailedOtp = extractOtpFromMail(msgCaptor.getValue());
+            String mailedOtp = extractOtpFromBody(msgCaptor.getValue());
             assertThat(saved.getOtpCode())
                     .isNotNull()
                     .startsWith("$2")
@@ -395,11 +395,11 @@ class OfficerOtpServiceImplTest {
             ArgumentCaptor<Officer> captor = ArgumentCaptor.forClass(Officer.class);
             then(officerRepository).should().save(captor.capture());
 
-            ArgumentCaptor<SimpleMailMessage> msgCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
-            then(mailSender).should().send(msgCaptor.capture());
+            ArgumentCaptor<String> msgCaptor = ArgumentCaptor.forClass(String.class);
+            then(emailDeliveryService).should().send(anyString(), anyString(), anyString(), msgCaptor.capture());
 
             Officer saved = captor.getValue();
-            String mailedOtp = extractOtpFromMail(msgCaptor.getValue());
+            String mailedOtp = extractOtpFromBody(msgCaptor.getValue());
             assertThat(saved.getOtpCode())
                     .isNotNull()
                     .startsWith("$2")
@@ -433,7 +433,7 @@ class OfficerOtpServiceImplTest {
             given(officerRepository.findByIdForUpdate(1L)).willReturn(Optional.of(o));
             given(officerRepository.save(any())).willReturn(o);
             willThrow(new MailSendException("SMTP auth failed"))
-                    .given(mailSender).send(any(SimpleMailMessage.class));
+                    .given(emailDeliveryService).send(anyString(), anyString(), anyString(), anyString());
 
             OtpVerifyResponse response = service.resendOtp(1L);
 
@@ -463,7 +463,7 @@ class OfficerOtpServiceImplTest {
 
             assertThat(response.isSuccess()).isFalse();
             then(officerRepository).should(never()).save(any());
-            then(mailSender).shouldHaveNoInteractions();
+            then(emailDeliveryService).shouldHaveNoInteractions();
         }
 
         // ── Cooldown-specific tests ───────────────────────────────────────────
@@ -484,7 +484,7 @@ class OfficerOtpServiceImplTest {
             assertThat(response.getMessage()).containsIgnoringCase("second");
             // Must not generate or send a new OTP
             then(officerRepository).should(never()).save(any());
-            then(mailSender).shouldHaveNoInteractions();
+            then(emailDeliveryService).shouldHaveNoInteractions();
         }
 
         @Test
@@ -517,7 +517,7 @@ class OfficerOtpServiceImplTest {
 
             assertThat(response.isSuccess()).isTrue();
             then(officerRepository).should().save(any());
-            then(mailSender).should().send(any(SimpleMailMessage.class));
+            then(emailDeliveryService).should().send(anyString(), anyString(), anyString(), anyString());
         }
 
         @Test
@@ -533,7 +533,7 @@ class OfficerOtpServiceImplTest {
             assertThat(response.isSuccess()).isFalse();
             assertThat(response.getMessage()).containsIgnoringCase("active verification session");
             then(officerRepository).should(never()).save(any());
-            then(mailSender).shouldHaveNoInteractions();
+            then(emailDeliveryService).shouldHaveNoInteractions();
         }
 
         @Test
@@ -555,7 +555,7 @@ class OfficerOtpServiceImplTest {
             assertThat(captor.getValue().getOtpCode()).isNull();
             assertThat(captor.getValue().getOtpExpiresAt()).isNull();
             assertThat(captor.getValue().getOtpFailedAttempts()).isZero();
-            then(mailSender).shouldHaveNoInteractions();
+            then(emailDeliveryService).shouldHaveNoInteractions();
         }
     }
 }

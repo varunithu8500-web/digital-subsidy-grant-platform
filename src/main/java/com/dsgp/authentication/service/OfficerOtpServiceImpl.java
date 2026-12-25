@@ -8,8 +8,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import com.dsgp.notification.mail.EmailDeliveryService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,7 +47,7 @@ import java.time.temporal.ChronoUnit;
 public class OfficerOtpServiceImpl implements OfficerOtpService {
 
     private final OfficerRepository officerRepository;
-    private final JavaMailSender mailSender;
+    private final EmailDeliveryService emailDeliveryService;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
@@ -348,14 +347,12 @@ public class OfficerOtpServiceImpl implements OfficerOtpService {
 
     /** Sends the officer login OTP email. The OTP is embedded in the body only — never in logs. */
     private void dispatchOtpEmail(String toEmail, String fullName, String otp) {
-
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(fromAddress);
-        message.setTo(toEmail);
-        message.setSubject("DSGP — Officer Login Verification Code");
-        message.setText(buildEmailBody(fullName, otp));
-
-        mailSender.send(message);
+        emailDeliveryService.send(
+                fromAddress,
+                toEmail,
+                "DSGP — Officer Login Verification Code",
+                buildEmailBody(fullName, otp)
+        );
     }
 
     /** Constructs the plain-text officer OTP email body. */

@@ -19,8 +19,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import com.dsgp.notification.mail.EmailDeliveryService;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
@@ -29,6 +28,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -52,7 +52,7 @@ class DisbursementReminderSchedulerTest {
     private NotificationService notificationService;
 
     @Mock
-    private JavaMailSender mailSender;
+    private EmailDeliveryService emailDeliveryService;
 
     @InjectMocks
     private DisbursementReminderScheduler scheduler;
@@ -121,7 +121,7 @@ class DisbursementReminderSchedulerTest {
                 .contains("Stage 2")
                 .contains("Submit Invoice")
                 .contains(dueDate.toString());
-        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+        verify(emailDeliveryService, never()).send(anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -193,7 +193,7 @@ class DisbursementReminderSchedulerTest {
     @Test
     @DisplayName("Email remains disabled by default even when JavaMailSender is injected")
     void emailDisabledByDefault() {
-        ReflectionTestUtils.setField(scheduler, "mailSender", mailSender);
+        ReflectionTestUtils.setField(scheduler, "emailDeliveryService", emailDeliveryService);
         DisbursementStage st = stage(1L, 50L, 12, "test@example.com", 2, "Submit Invoice", LocalDate.now().plusDays(1));
 
         given(disbursementStageRepository.findByStatusNotAndDueDateBetween(
@@ -207,13 +207,13 @@ class DisbursementReminderSchedulerTest {
 
         verify(notificationService, times(1)).createNotification(
                 anyInt(), anyLong(), anyInt(), any(), any(), any());
-        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+        verify(emailDeliveryService, never()).send(anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
     @DisplayName("Email failure on first stage does not interrupt processing of remaining stages")
     void emailFailure_doesNotInterruptBatch() {
-        ReflectionTestUtils.setField(scheduler, "mailSender", mailSender);
+        ReflectionTestUtils.setField(scheduler, "emailDeliveryService", emailDeliveryService);
         ReflectionTestUtils.setField(scheduler, "reminderEmailEnabled", true);
         ReflectionTestUtils.setField(scheduler, "fromAddress", "no-reply@dsgp.gov.in");
 
@@ -229,13 +229,13 @@ class DisbursementReminderSchedulerTest {
 
         doThrow(new MailSendException("Simulated SMTP failure"))
                 .doNothing()
-                .when(mailSender).send(any(SimpleMailMessage.class));
+                .when(emailDeliveryService).send(anyString(), anyString(), anyString(), anyString());
 
         scheduler.sendApproachingDueDateReminders();
 
         verify(notificationService, times(2)).createNotification(
                 anyInt(), anyLong(), anyInt(), any(), any(), any());
-        verify(mailSender, times(2)).send(any(SimpleMailMessage.class));
+        verify(emailDeliveryService, times(2)).send(anyString(), anyString(), anyString(), anyString());
     }
 
     @Test

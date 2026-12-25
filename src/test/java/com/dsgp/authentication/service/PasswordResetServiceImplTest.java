@@ -17,8 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import com.dsgp.notification.mail.EmailDeliveryService;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -31,6 +30,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -51,7 +51,7 @@ class PasswordResetServiceImplTest {
     private PasswordResetTokenRepository tokenRepository;
 
     @Mock
-    private JavaMailSender mailSender;
+    private EmailDeliveryService emailDeliveryService;
 
     @Mock
     private FilterChain filterChain;
@@ -68,7 +68,7 @@ class PasswordResetServiceImplTest {
                 beneficiaryRepository,
                 tokenRepository,
                 passwordEncoder,
-                mailSender
+                emailDeliveryService
         );
     }
 
@@ -97,7 +97,7 @@ class PasswordResetServiceImplTest {
 
         assertThat(res.isSuccess()).isTrue();
         assertThat(res.getMessage()).isEqualTo(PasswordResetServiceImpl.GENERIC_REQUEST_MESSAGE);
-        verifyNoInteractions(tokenRepository, mailSender);
+        verifyNoInteractions(tokenRepository, emailDeliveryService);
     }
 
     @Test
@@ -132,7 +132,7 @@ class PasswordResetServiceImplTest {
                 .orElseThrow();
         assertThat(savedNew.getOtpHash()).startsWith("$2");
 
-        verify(mailSender).send(any(SimpleMailMessage.class));
+        verify(emailDeliveryService).send(anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -154,7 +154,7 @@ class PasswordResetServiceImplTest {
 
         assertThat(res.isSuccess()).isTrue();
         assertThat(res.getMessage()).isEqualTo(PasswordResetServiceImpl.GENERIC_REQUEST_MESSAGE);
-        verify(mailSender, never()).send(any(SimpleMailMessage.class));
+        verify(emailDeliveryService, never()).send(anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -168,7 +168,7 @@ class PasswordResetServiceImplTest {
         given(tokenRepository.findByBeneficiaryIdAndUsedFalse(10))
                 .willReturn(List.of());
         doThrow(new MailSendException("SMTP down"))
-                .when(mailSender).send(any(SimpleMailMessage.class));
+                .when(emailDeliveryService).send(anyString(), anyString(), anyString(), anyString());
 
         OtpVerifyResponse res = service().requestPasswordReset("user@example.com");
 

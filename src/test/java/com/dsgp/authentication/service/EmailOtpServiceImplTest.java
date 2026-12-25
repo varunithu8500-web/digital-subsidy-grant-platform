@@ -16,8 +16,7 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import com.dsgp.notification.mail.EmailDeliveryService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -29,6 +28,7 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.*;
 
 /**
@@ -45,7 +45,7 @@ class EmailOtpServiceImplTest {
     private BeneficiaryRepository repository;
 
     @Mock
-    private JavaMailSender mailSender;
+    private EmailDeliveryService emailDeliveryService;
 
     @Spy
     private PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
@@ -65,9 +65,9 @@ class EmailOtpServiceImplTest {
         ReflectionTestUtils.setField(service, "maxOtpAttempts", 5);
     }
 
-    private String extractOtpFromMail(SimpleMailMessage msg) {
+    private String extractOtpFromBody(String body) {
         Matcher matcher = Pattern.compile("(?m)^\\s+(\\d{6})\\s*$")
-                .matcher(msg.getText() != null ? msg.getText() : "");
+                .matcher(body != null ? body : "");
         assertThat(matcher.find()).as("Expected 6-digit OTP in email body").isTrue();
         return matcher.group(1);
     }
@@ -112,11 +112,11 @@ class EmailOtpServiceImplTest {
             ArgumentCaptor<Beneficiary> captor = ArgumentCaptor.forClass(Beneficiary.class);
             then(repository).should().save(captor.capture());
 
-            ArgumentCaptor<SimpleMailMessage> msgCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
-            then(mailSender).should().send(msgCaptor.capture());
+            ArgumentCaptor<String> msgCaptor = ArgumentCaptor.forClass(String.class);
+            then(emailDeliveryService).should().send(anyString(), anyString(), anyString(), msgCaptor.capture());
 
             Beneficiary saved = captor.getValue();
-            String mailedOtp = extractOtpFromMail(msgCaptor.getValue());
+            String mailedOtp = extractOtpFromBody(msgCaptor.getValue());
             assertThat(saved.getOtpCode())
                     .isNotNull()
                     .startsWith("$2")
@@ -153,7 +153,7 @@ class EmailOtpServiceImplTest {
 
             service.sendOtp("test@example.com");
 
-            then(mailSender).should().send(any(SimpleMailMessage.class));
+            then(emailDeliveryService).should().send(anyString(), anyString(), anyString(), anyString());
         }
 
         @Test
@@ -166,7 +166,7 @@ class EmailOtpServiceImplTest {
                     .isInstanceOf(IllegalArgumentException.class);
 
             then(repository).should(never()).save(any());
-            then(mailSender).shouldHaveNoInteractions();
+            then(emailDeliveryService).shouldHaveNoInteractions();
         }
     }
 
@@ -375,11 +375,11 @@ class EmailOtpServiceImplTest {
             ArgumentCaptor<Beneficiary> captor = ArgumentCaptor.forClass(Beneficiary.class);
             then(repository).should().save(captor.capture());
 
-            ArgumentCaptor<SimpleMailMessage> msgCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
-            then(mailSender).should().send(msgCaptor.capture());
+            ArgumentCaptor<String> msgCaptor = ArgumentCaptor.forClass(String.class);
+            then(emailDeliveryService).should().send(anyString(), anyString(), anyString(), msgCaptor.capture());
 
             Beneficiary saved = captor.getValue();
-            String mailedOtp = extractOtpFromMail(msgCaptor.getValue());
+            String mailedOtp = extractOtpFromBody(msgCaptor.getValue());
             assertThat(saved.getOtpCode())
                     .isNotNull()
                     .startsWith("$2")
@@ -417,7 +417,7 @@ class EmailOtpServiceImplTest {
             assertThat(response.isSuccess()).isTrue();
             assertThat(response.getMessage()).containsIgnoringCase("already verified");
             then(repository).should(never()).save(any());
-            then(mailSender).shouldHaveNoInteractions();
+            then(emailDeliveryService).shouldHaveNoInteractions();
         }
 
         @Test
@@ -441,7 +441,7 @@ class EmailOtpServiceImplTest {
             given(repository.findFirstByEmailOrderByIdAsc("test@example.com")).willReturn(Optional.of(b));
             given(repository.save(any())).willReturn(b);
             willThrow(new MailSendException("SMTP auth failed"))
-                    .given(mailSender).send(any(SimpleMailMessage.class));
+                    .given(emailDeliveryService).send(anyString(), anyString(), anyString(), anyString());
 
             OtpVerifyResponse response = service.resendOtp("test@example.com");
 
@@ -468,7 +468,7 @@ class EmailOtpServiceImplTest {
             given(repository.findFirstByEmailOrderByIdAsc("test@example.com")).willReturn(Optional.of(b));
             given(repository.save(any())).willReturn(b);
             willThrow(new MailSendException("SMTP down"))
-                    .given(mailSender).send(any(SimpleMailMessage.class));
+                    .given(emailDeliveryService).send(anyString(), anyString(), anyString(), anyString());
 
             // sendOtp propagates MailException; BeneficiaryServiceImpl logs it
             assertThatThrownBy(() -> service.sendOtp("test@example.com"))
@@ -575,11 +575,11 @@ class EmailOtpServiceImplTest {
             ArgumentCaptor<Beneficiary> captor = ArgumentCaptor.forClass(Beneficiary.class);
             then(repository).should().save(captor.capture());
 
-            ArgumentCaptor<SimpleMailMessage> msgCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
-            then(mailSender).should().send(msgCaptor.capture());
+            ArgumentCaptor<String> msgCaptor = ArgumentCaptor.forClass(String.class);
+            then(emailDeliveryService).should().send(anyString(), anyString(), anyString(), msgCaptor.capture());
 
             Beneficiary saved = captor.getValue();
-            String mailedOtp = extractOtpFromMail(msgCaptor.getValue());
+            String mailedOtp = extractOtpFromBody(msgCaptor.getValue());
             assertThat(saved.getLoginOtpCode())
                     .isNotNull()
                     .startsWith("$2")
@@ -619,10 +619,10 @@ class EmailOtpServiceImplTest {
 
             service.sendLoginOtp("verified@example.com");
 
-            ArgumentCaptor<SimpleMailMessage> msgCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
-            then(mailSender).should().send(msgCaptor.capture());
+            ArgumentCaptor<String> msgCaptor = ArgumentCaptor.forClass(String.class);
+            then(emailDeliveryService).should().send(anyString(), anyString(), msgCaptor.capture(), anyString());
 
-            String subject = msgCaptor.getValue().getSubject();
+            String subject = msgCaptor.getValue();
             assertThat(subject).contains("Login");
         }
 
@@ -792,11 +792,11 @@ class EmailOtpServiceImplTest {
             ArgumentCaptor<Beneficiary> captor = ArgumentCaptor.forClass(Beneficiary.class);
             then(repository).should().save(captor.capture());
 
-            ArgumentCaptor<SimpleMailMessage> msgCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
-            then(mailSender).should().send(msgCaptor.capture());
+            ArgumentCaptor<String> msgCaptor = ArgumentCaptor.forClass(String.class);
+            then(emailDeliveryService).should().send(anyString(), anyString(), anyString(), msgCaptor.capture());
 
             Beneficiary saved = captor.getValue();
-            String mailedOtp = extractOtpFromMail(msgCaptor.getValue());
+            String mailedOtp = extractOtpFromBody(msgCaptor.getValue());
             assertThat(saved.getLoginOtpCode())
                     .isNotNull()
                     .startsWith("$2")
@@ -834,7 +834,7 @@ class EmailOtpServiceImplTest {
             assertThat(response.isSuccess()).isFalse();
             assertThat(response.getMessage()).containsIgnoringCase("active login verification session");
             then(repository).should(never()).save(any());
-            then(mailSender).shouldHaveNoInteractions();
+            then(emailDeliveryService).shouldHaveNoInteractions();
         }
 
         @Test
@@ -850,7 +850,7 @@ class EmailOtpServiceImplTest {
             assertThat(response.isSuccess()).isFalse();
             assertThat(response.getMessage()).containsIgnoringCase("active login verification session");
             then(repository).should(never()).save(any());
-            then(mailSender).shouldHaveNoInteractions();
+            then(emailDeliveryService).shouldHaveNoInteractions();
         }
 
         @Test
@@ -872,7 +872,7 @@ class EmailOtpServiceImplTest {
             assertThat(captor.getValue().getLoginOtpCode()).isNull();
             assertThat(captor.getValue().getLoginOtpExpiresAt()).isNull();
             assertThat(captor.getValue().getLoginOtpFailedAttempts()).isZero();
-            then(mailSender).shouldHaveNoInteractions();
+            then(emailDeliveryService).shouldHaveNoInteractions();
         }
 
         @Test

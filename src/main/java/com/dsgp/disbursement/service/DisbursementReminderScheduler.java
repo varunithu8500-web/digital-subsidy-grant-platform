@@ -14,8 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import com.dsgp.notification.mail.EmailDeliveryService;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,7 +49,7 @@ public class DisbursementReminderScheduler {
     private final NotificationService notificationService;
 
     @Autowired(required = false)
-    private JavaMailSender mailSender;
+    private EmailDeliveryService emailDeliveryService;
 
     @Value("${app.compliance.reminder-email.enabled:false}")
     private boolean reminderEmailEnabled = false;
@@ -217,7 +216,7 @@ public class DisbursementReminderScheduler {
             String body,
             Long stageId) {
 
-        if (!reminderEmailEnabled || mailSender == null) {
+        if (!reminderEmailEnabled || emailDeliveryService == null) {
             return;
         }
 
@@ -227,12 +226,12 @@ public class DisbursementReminderScheduler {
         }
 
         try {
-            SimpleMailMessage email = new SimpleMailMessage();
-            email.setFrom(fromAddress);
-            email.setTo(recipient);
-            email.setSubject("DSGP - " + subject);
-            email.setText(body);
-            mailSender.send(email);
+            emailDeliveryService.send(
+                    fromAddress,
+                    recipient,
+                    "DSGP - " + subject,
+                    body
+            );
         } catch (MailException ex) {
             log.warn(
                     "[DisbursementReminder] Failed to send reminder email for stage ID {}: {}",

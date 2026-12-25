@@ -8,8 +8,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
+import com.dsgp.notification.mail.EmailDeliveryService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -39,7 +38,7 @@ import java.time.LocalDateTime;
 public class EmailOtpServiceImpl implements EmailOtpService {
 
     private final BeneficiaryRepository beneficiaryRepository;
-    private final JavaMailSender mailSender;
+    private final EmailDeliveryService emailDeliveryService;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
@@ -540,28 +539,24 @@ public class EmailOtpServiceImpl implements EmailOtpService {
         return String.format("%06d", code);             // zero-pad to 6 digits
     }
 
-    /** Sends the registration OTP email using the configured {@link JavaMailSender}. */
+    /** Sends the registration OTP email using the configured {@link EmailDeliveryService}. */
     private void dispatchOtpEmail(String toEmail, String otp, String fullName) {
-
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(fromAddress);
-        message.setTo(toEmail);
-        message.setSubject("DSGP - Your Email Verification Code");
-        message.setText(buildEmailBody(fullName, otp));
-
-        mailSender.send(message);
+        emailDeliveryService.send(
+                fromAddress,
+                toEmail,
+                "DSGP - Your Email Verification Code",
+                buildEmailBody(fullName, otp)
+        );
     }
 
     /** Sends the login OTP email — distinct subject so the user can tell them apart. */
     private void dispatchLoginOtpEmail(String toEmail, String otp, String fullName) {
-
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(fromAddress);
-        message.setTo(toEmail);
-        message.setSubject("DSGP - Your Login Verification Code");
-        message.setText(buildLoginOtpEmailBody(fullName, otp));
-
-        mailSender.send(message);
+        emailDeliveryService.send(
+                fromAddress,
+                toEmail,
+                "DSGP - Your Login Verification Code",
+                buildLoginOtpEmailBody(fullName, otp)
+        );
     }
 
     /** Constructs the plain-text registration OTP email body. */
