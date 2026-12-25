@@ -3,6 +3,7 @@ package com.dsgp.beneficiary.repository;
 import com.dsgp.beneficiary.entity.BeneficiaryDocument;
 import com.dsgp.beneficiary.entity.DocumentType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -56,5 +57,14 @@ public interface BeneficiaryDocumentRepository extends JpaRepository<Beneficiary
             Integer stageNumber,
             DocumentType documentType
     );
+
+    @Query("""
+            SELECT d FROM BeneficiaryDocument d
+            WHERE d.applicationId IS NOT NULL
+              AND d.stageNumber IN (2, 3)
+              AND d.verified = false
+            ORDER BY d.uploadedAt ASC
+            """)
+    List<BeneficiaryDocument> findPendingStageDocuments();
 
 }

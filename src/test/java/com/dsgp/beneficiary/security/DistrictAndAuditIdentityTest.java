@@ -249,6 +249,7 @@ class DistrictAndAuditIdentityTest {
                     disbursementPlanRepository,
                     disbursementPlanService,
                     schemeApplicationRepository,
+                    org.mockito.Mockito.mock(com.dsgp.beneficiary.repository.BeneficiaryDocumentRepository.class),
                     auditLogService,
                     authz,
                     identity

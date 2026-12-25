@@ -1,6 +1,7 @@
 package com.dsgp.authentication.repository;
 
 import com.dsgp.authentication.entity.Officer;
+import com.dsgp.authentication.entity.OfficerRole;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -20,6 +21,8 @@ public interface OfficerRepository extends JpaRepository<Officer, Long> {
     boolean existsByUsername(String username);
 
     boolean existsByUsernameAndIdNot(String username, Long id);
+
+    java.util.List<Officer> findByRoleAndActiveTrue(OfficerRole role);
 
     /**
      * Acquires a pessimistic write lock on the officer row during OTP send,

@@ -1,5 +1,6 @@
 package com.dsgp.beneficiary.service;
 
+import com.dsgp.audit.service.AuditLogService;
 import com.dsgp.authentication.service.EmailOtpService;
 import com.dsgp.beneficiary.dto.BeneficiaryRegistrationRequest;
 import com.dsgp.beneficiary.dto.BeneficiaryResponse;
@@ -17,9 +18,12 @@ import com.dsgp.beneficiary.exception.DuplicateMobileException;
 import com.dsgp.beneficiary.exception.InvalidDocumentTypeException;
 import com.dsgp.beneficiary.repository.BeneficiaryDocumentRepository;
 import com.dsgp.beneficiary.repository.BeneficiaryRepository;
+import com.dsgp.notification.event.StageDocumentSubmittedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mail.MailException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -46,6 +50,12 @@ public class BeneficiaryServiceImpl implements BeneficiaryService {
     private final BeneficiaryDocumentRepository documentRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailOtpService emailOtpService;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
+    @Autowired(required = false)
+    private AuditLogService auditLogService;
 
     @Value("${app.storage.upload-dir:./uploads}")
     private String uploadDir;
@@ -700,6 +710,36 @@ public class BeneficiaryServiceImpl implements BeneficiaryService {
 
         BeneficiaryDocument saved =
                 documentRepository.save(document);
+
+        if (stageNumber != null && (stageNumber == 2 || stageNumber == 3)) {
+            if (auditLogService != null) {
+                try {
+                    auditLogService.createBeneficiaryAuditLog(
+                            "STAGE_DOCUMENT_UPLOADED",
+                            "BENEFICIARY_DOCUMENT",
+                            saved.getId(),
+                            "Stage " + stageNumber + " document uploaded: " + documentType
+                    );
+                } catch (Exception ex) {
+                    log.warn(
+                            "Failed to record STAGE_DOCUMENT_UPLOADED audit log (documentId={}, applicationId={}, stageNumber={}): {}",
+                            saved.getId(),
+                            applicationId,
+                            stageNumber,
+                            ex.getMessage()
+                    );
+                }
+            }
+
+            if (eventPublisher != null) {
+                eventPublisher.publishEvent(new StageDocumentSubmittedEvent(
+                        saved.getId(),
+                        applicationId,
+                        stageNumber,
+                        documentType != null ? documentType.name() : null
+                ));
+            }
+        }
 
         log.info(
                 "Document {} uploaded for beneficiary {}, application {}, stage {}",

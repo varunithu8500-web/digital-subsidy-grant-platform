@@ -14,6 +14,13 @@ public interface AuditLogService {
             String description
     );
 
+    AuditLogResponse createBeneficiaryAuditLog(
+            String action,
+            String entityType,
+            Long entityId,
+            String description
+    );
+
     List<AuditLogResponse> getAllAuditLogs();
 
     List<AuditLogResponse> getAuditLogsByOfficer(Long officerId);

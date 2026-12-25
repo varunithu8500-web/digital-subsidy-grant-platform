@@ -49,6 +49,27 @@ public class AuditLogServiceImpl implements AuditLogService {
     }
 
     @Override
+    public AuditLogResponse createBeneficiaryAuditLog(
+            String action,
+            String entityType,
+            Long entityId,
+            String description) {
+
+        AuditLog auditLog = AuditLog.builder()
+                .officer(null)
+                .role("BENEFICIARY")
+                .action(action)
+                .entityType(entityType)
+                .entityId(entityId)
+                .description(description)
+                .build();
+
+        AuditLog savedAuditLog = auditLogRepository.save(auditLog);
+
+        return AuditLogResponse.fromEntity(savedAuditLog);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<AuditLogResponse> getAllAuditLogs() {
 

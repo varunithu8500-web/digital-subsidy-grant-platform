@@ -116,6 +116,9 @@ public class SecurityConfig {
                                 ).hasRole("DISTRICT_OFFICER")
 
                                 // FINANCE_APPROVER
+                                .requestMatchers(HttpMethod.GET,
+                                        "/disbursements/stages/pending-documents"
+                                ).hasRole("FINANCE_APPROVER")
                                 .requestMatchers(HttpMethod.POST,
                                         "/verification/applications/*/finance-approve",
                                         "/verification/applications/*/finance-reject",

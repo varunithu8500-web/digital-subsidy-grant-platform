@@ -3,6 +3,7 @@ package com.dsgp.disbursement.controller;
 import com.dsgp.GovernmentSchemeApplication;
 import com.dsgp.application.entity.SchemeApplication;
 import com.dsgp.audit.service.AuditLogService;
+import com.dsgp.beneficiary.repository.BeneficiaryDocumentRepository;
 import com.dsgp.beneficiary.repository.SchemeApplicationRepository;
 import com.dsgp.authentication.security.JwtService;
 import com.dsgp.authentication.security.AuditIdentityService;
@@ -103,6 +104,9 @@ class DisbursementControllerTest {
 
     @MockBean
     private SchemeApplicationRepository schemeApplicationRepository;
+
+    @MockBean
+    private BeneficiaryDocumentRepository beneficiaryDocumentRepository;
 
     @MockBean
     private AuditLogService auditLogService;
@@ -494,6 +498,69 @@ class DisbursementControllerTest {
                             .contextPath(CONTEXT_PATH))
                     .andExpect(status().isOk())
                     .andExpect(content().contentType(MediaType.APPLICATION_PDF));
+        }
+    }
+
+    @Nested
+    @DisplayName("GET /disbursements/stages/pending-documents")
+    class PendingStageDocuments {
+
+        @Test
+        @DisplayName("returns empty list when no unverified Stage 2/3 documents exist")
+        void emptyQueue() throws Exception {
+            given(beneficiaryDocumentRepository.findPendingStageDocuments()).willReturn(List.of());
+
+            mockMvc.perform(get(BASE_PATH + "/stages/pending-documents")
+                            .contextPath(CONTEXT_PATH))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$", hasSize(0)));
+
+            then(schemeApplicationRepository).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("batch-fetches applications with findAllById and omits beneficiaryId")
+        void populatedQueueUsesBatchFetch() throws Exception {
+            com.dsgp.beneficiary.entity.BeneficiaryDocument doc1 = com.dsgp.beneficiary.entity.BeneficiaryDocument.builder()
+                    .id(11L)
+                    .applicationId(101L)
+                    .stageNumber(2)
+                    .documentType(com.dsgp.beneficiary.entity.DocumentType.STAGE_2_INVOICE)
+                    .uploadedAt(LocalDateTime.of(2026, 12, 25, 10, 0))
+                    .build();
+            com.dsgp.beneficiary.entity.BeneficiaryDocument doc2 = com.dsgp.beneficiary.entity.BeneficiaryDocument.builder()
+                    .id(12L)
+                    .applicationId(101L)
+                    .stageNumber(3)
+                    .documentType(com.dsgp.beneficiary.entity.DocumentType.FINAL_COMPLETION_REPORT)
+                    .uploadedAt(LocalDateTime.of(2026, 12, 25, 11, 0))
+                    .build();
+
+            com.dsgp.beneficiary.entity.Scheme scheme = new com.dsgp.beneficiary.entity.Scheme();
+            scheme.setSchemeName("PM-KISAN");
+            SchemeApplication app = SchemeApplication.builder()
+                    .id(101L)
+                    .scheme(scheme)
+                    .build();
+
+            given(beneficiaryDocumentRepository.findPendingStageDocuments()).willReturn(List.of(doc1, doc2));
+            given(schemeApplicationRepository.findAllById(any())).willReturn(List.of(app));
+
+            mockMvc.perform(get(BASE_PATH + "/stages/pending-documents")
+                            .contextPath(CONTEXT_PATH))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$", hasSize(2)))
+                    .andExpect(jsonPath("$[0].documentId").value(11))
+                    .andExpect(jsonPath("$[0].applicationId").value(101))
+                    .andExpect(jsonPath("$[0].stageNumber").value(2))
+                    .andExpect(jsonPath("$[0].documentType").value("STAGE_2_INVOICE"))
+                    .andExpect(jsonPath("$[0].schemeName").value("PM-KISAN"))
+                    .andExpect(jsonPath("$[0].beneficiaryId").doesNotExist())
+                    .andExpect(jsonPath("$[1].documentId").value(12))
+                    .andExpect(jsonPath("$[1].stageNumber").value(3));
+
+            then(schemeApplicationRepository).should().findAllById(any());
+            then(schemeApplicationRepository).should(never()).findById(any());
         }
     }
 }

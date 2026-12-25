@@ -20,6 +20,7 @@ import com.dsgp.authentication.service.OfficerOtpService;
 import com.dsgp.authentication.service.PasswordResetService;
 import com.dsgp.beneficiary.controller.BeneficiaryController;
 import com.dsgp.beneficiary.entity.Beneficiary;
+import com.dsgp.beneficiary.repository.BeneficiaryDocumentRepository;
 import com.dsgp.beneficiary.repository.SchemeApplicationRepository;
 import com.dsgp.beneficiary.service.BeneficiaryService;
 import com.dsgp.budget.controller.BudgetController;
@@ -139,6 +140,7 @@ class RoleBasedAccessControlTest {
         @MockBean private DisbursementPlanRepository disbursementPlanRepository;
         @MockBean private DisbursementPlanService disbursementPlanService;
         @MockBean private SchemeApplicationRepository schemeApplicationRepository;
+        @MockBean private BeneficiaryDocumentRepository beneficiaryDocumentRepository;
         @MockBean private VerificationService verificationService;
         @MockBean private ApplicationService applicationService;
         @MockBean private SchemeApplicationService schemeApplicationService;
@@ -376,6 +378,31 @@ class RoleBasedAccessControlTest {
                             .header(HttpHeaders.AUTHORIZATION, tokenForOfficer(OfficerRole.ADMIN))
                             .contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("GET /disbursements/stages/pending-documents allows FINANCE_APPROVER only")
+        void pendingStageDocuments_financeApproverOnly() throws Exception {
+            given(beneficiaryDocumentRepository.findPendingStageDocuments()).willReturn(List.of());
+
+            mockMvc.perform(get("/disbursements/stages/pending-documents")
+                            .header(HttpHeaders.AUTHORIZATION, tokenForOfficer(OfficerRole.FINANCE_APPROVER)))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(get("/disbursements/stages/pending-documents")
+                            .header(HttpHeaders.AUTHORIZATION, tokenForOfficer(OfficerRole.ADMIN)))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/disbursements/stages/pending-documents")
+                            .header(HttpHeaders.AUTHORIZATION, tokenForOfficer(OfficerRole.DISTRICT_OFFICER)))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/disbursements/stages/pending-documents")
+                            .header(HttpHeaders.AUTHORIZATION, tokenForOfficer(OfficerRole.FIELD_OFFICER)))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/disbursements/stages/pending-documents")
+                            .header(HttpHeaders.AUTHORIZATION, tokenForBeneficiary()))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/disbursements/stages/pending-documents"))
+                    .andExpect(status().isUnauthorized());
         }
 
         @Test

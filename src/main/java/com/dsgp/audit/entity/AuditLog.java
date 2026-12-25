@@ -20,10 +20,10 @@ public class AuditLog {
     private Long id;
 
     /**
-     * Officer who performed the action.
+     * Officer who performed the action, or {@code null} for beneficiary-initiated actions.
      */
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "officer_id", nullable = false)
+    @JoinColumn(name = "officer_id", nullable = true)
     private Officer officer;
 
     /**

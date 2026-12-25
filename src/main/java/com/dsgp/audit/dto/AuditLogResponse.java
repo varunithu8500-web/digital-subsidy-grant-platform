@@ -32,11 +32,15 @@ public class AuditLogResponse {
 
     public static AuditLogResponse fromEntity(AuditLog auditLog) {
 
+        Long officerId = auditLog.getOfficer() != null ? auditLog.getOfficer().getId() : null;
+        String officerUsername = auditLog.getOfficer() != null ? auditLog.getOfficer().getUsername() : null;
+        String officerName = auditLog.getOfficer() != null ? auditLog.getOfficer().getFullName() : null;
+
         return AuditLogResponse.builder()
                 .id(auditLog.getId())
-                .officerId(auditLog.getOfficer().getId())
-                .officerUsername(auditLog.getOfficer().getUsername())
-                .officerName(auditLog.getOfficer().getFullName())
+                .officerId(officerId)
+                .officerUsername(officerUsername)
+                .officerName(officerName)
                 .role(auditLog.getRole())
                 .action(auditLog.getAction())
                 .entityType(auditLog.getEntityType())

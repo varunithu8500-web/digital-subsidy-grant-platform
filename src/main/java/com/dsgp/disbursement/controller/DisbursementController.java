@@ -4,8 +4,11 @@ import com.dsgp.application.entity.SchemeApplication;
 import com.dsgp.audit.service.AuditLogService;
 import com.dsgp.authentication.security.AuditIdentityService;
 import com.dsgp.authentication.security.OwnershipAuthorizationService;
+import com.dsgp.beneficiary.entity.BeneficiaryDocument;
+import com.dsgp.beneficiary.repository.BeneficiaryDocumentRepository;
 import com.dsgp.beneficiary.repository.SchemeApplicationRepository;
 import com.dsgp.disbursement.dto.DisbursementStageRequest;
+import com.dsgp.disbursement.dto.PendingStageDocumentDTO;
 import com.dsgp.disbursement.entity.ComplianceStatus;
 import com.dsgp.disbursement.entity.DisbursementPlan;
 import com.dsgp.disbursement.entity.DisbursementStage;
@@ -19,6 +22,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/disbursements")
@@ -29,9 +36,59 @@ public class DisbursementController {
     private final DisbursementPlanRepository disbursementPlanRepository;
     private final DisbursementPlanService disbursementPlanService;
     private final SchemeApplicationRepository schemeApplicationRepository;
+    private final BeneficiaryDocumentRepository beneficiaryDocumentRepository;
     private final AuditLogService auditLogService;
     private final OwnershipAuthorizationService ownershipAuthorizationService;
     private final AuditIdentityService auditIdentityService;
+
+    /*
+     * Get all unverified Stage 2 / Stage 3 compliance documents for Finance Approver review.
+     */
+    @GetMapping("/stages/pending-documents")
+    public ResponseEntity<List<PendingStageDocumentDTO>> getPendingStageDocuments() {
+        List<BeneficiaryDocument> pending = beneficiaryDocumentRepository.findPendingStageDocuments();
+
+        if (pending.isEmpty()) {
+            return ResponseEntity.ok(List.of());
+        }
+
+        Set<Long> applicationIds = pending.stream()
+                .map(BeneficiaryDocument::getApplicationId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<Long, String> schemeNamesByAppId = applicationIds.isEmpty()
+                ? Map.of()
+                : schemeApplicationRepository.findAllById(applicationIds).stream()
+                        .collect(Collectors.toMap(
+                                SchemeApplication::getId,
+                                app -> app.getScheme() != null && app.getScheme().getSchemeName() != null
+                                        ? app.getScheme().getSchemeName()
+                                        : "",
+                                (a, b) -> a
+                        ));
+
+        List<PendingStageDocumentDTO> result = pending.stream()
+                .map(doc -> {
+                    String schemeName = doc.getApplicationId() != null
+                            ? schemeNamesByAppId.get(doc.getApplicationId())
+                            : null;
+                    if (schemeName != null && schemeName.isEmpty()) {
+                        schemeName = null;
+                    }
+                    return PendingStageDocumentDTO.builder()
+                            .documentId(doc.getId())
+                            .applicationId(doc.getApplicationId())
+                            .stageNumber(doc.getStageNumber())
+                            .documentType(doc.getDocumentType() != null ? doc.getDocumentType().name() : null)
+                            .schemeName(schemeName)
+                            .uploadedAt(doc.getUploadedAt())
+                            .build();
+                })
+                .toList();
+
+        return ResponseEntity.ok(result);
+    }
 
     /*
      * Get disbursement plan using application ID
