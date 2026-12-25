@@ -224,8 +224,9 @@ function Profile() {
 
     const maskAadhaar = (aadhaar) => {
         if (!aadhaar) return 'Not provided';
-        const value = String(aadhaar);
-        if (value.length < 4) return value;
+        const value = String(aadhaar).trim();
+        if (/^XXXX-XXXX-[0-9]{4}$/.test(value)) return value;
+        if (value.length < 4) return 'XXXX-XXXX-XXXX';
         return `XXXX-XXXX-${value.slice(-4)}`;
     };
 

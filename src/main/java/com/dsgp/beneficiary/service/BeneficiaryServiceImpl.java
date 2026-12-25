@@ -18,6 +18,7 @@ import com.dsgp.beneficiary.exception.DuplicateMobileException;
 import com.dsgp.beneficiary.exception.InvalidDocumentTypeException;
 import com.dsgp.beneficiary.repository.BeneficiaryDocumentRepository;
 import com.dsgp.beneficiary.repository.BeneficiaryRepository;
+import com.dsgp.beneficiary.util.PiiMaskingUtil;
 import com.dsgp.notification.event.StageDocumentSubmittedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -1059,14 +1060,14 @@ public class BeneficiaryServiceImpl implements BeneficiaryService {
         return BeneficiaryResponse.builder()
                 .id(b.getId())
                 .fullName(b.getFullName())
-                .govId(b.getGovId())
+                .govId(PiiMaskingUtil.maskGovId(b.getGovId()))
                 .contact(b.getContact())
                 .email(b.getEmail())
                 .age(b.getAge())
                 .address(b.getAddress())
                 .schemeName(b.getSchemeName())
                 .occupation(b.getOccupation())
-                .aadhaarNumber(b.getAadhaarNumber())
+                .aadhaarNumber(PiiMaskingUtil.maskAadhaar(b.getAadhaarNumber()))
                 .mobileNumber(b.getMobileNumber())
                 .firstName(b.getFirstName())
                 .lastName(b.getLastName())

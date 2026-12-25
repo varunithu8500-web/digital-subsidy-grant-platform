@@ -157,7 +157,7 @@ class BeneficiaryServiceImplTest {
 
             assertThat(response.getId()).isEqualTo(1);
             assertThat(response.getFullName()).isEqualTo("Ravi Kumar");
-            assertThat(response.getGovId()).isEqualTo("AABCD1234E");
+            assertThat(response.getGovId()).isEqualTo("XXXX234E");
 
             then(passwordEncoder)
                     .should()
@@ -222,7 +222,7 @@ class BeneficiaryServiceImplTest {
                     service.registerBeneficiary(extendedRequest);
 
             assertThat(response.getAadhaarNumber())
-                    .isEqualTo("123456789012");
+                    .isEqualTo("XXXX-XXXX-9012");
 
             assertThat(response.getMobileNumber())
                     .isEqualTo("7654321098");
@@ -439,7 +439,7 @@ class BeneficiaryServiceImplTest {
                     service.getBeneficiaryByGovId("AABCD1234E");
 
             assertThat(response.getGovId())
-                    .isEqualTo("AABCD1234E");
+                    .isEqualTo("XXXX234E");
         }
 
         @Test
@@ -574,7 +574,7 @@ class BeneficiaryServiceImplTest {
 
             // Fields not included in the patch remain unchanged
             assertThat(response.getGovId())
-                    .isEqualTo("AABCD1234E");
+                    .isEqualTo("XXXX234E");
 
             assertThat(response.getEmail())
                     .isEqualTo("ravi@example.com");

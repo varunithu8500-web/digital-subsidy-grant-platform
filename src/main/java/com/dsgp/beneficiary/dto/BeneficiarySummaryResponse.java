@@ -1,6 +1,7 @@
 package com.dsgp.beneficiary.dto;
 
 import com.dsgp.beneficiary.entity.RegistrationStatus;
+import com.dsgp.beneficiary.util.PiiMaskingUtil;
 import lombok.Builder;
 import lombok.Data;
 
@@ -22,4 +23,11 @@ public class BeneficiarySummaryResponse {
     private String district;
     private RegistrationStatus registrationStatus;
     private boolean identityVerified;
+
+    public static class BeneficiarySummaryResponseBuilder {
+        public BeneficiarySummaryResponseBuilder aadhaarNumber(String aadhaarNumber) {
+            this.aadhaarNumber = PiiMaskingUtil.maskAadhaar(aadhaarNumber);
+            return this;
+        }
+    }
 }

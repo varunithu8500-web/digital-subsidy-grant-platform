@@ -1,5 +1,6 @@
 package com.dsgp.beneficiary.controller;
 
+import com.dsgp.audit.service.AuditLogService;
 import com.dsgp.authentication.security.AuditIdentityService;
 import com.dsgp.authentication.security.OwnershipAuthorizationService;
 import com.dsgp.beneficiary.dto.BeneficiaryRegistrationRequest;
@@ -10,6 +11,8 @@ import com.dsgp.beneficiary.entity.DocumentType;
 import com.dsgp.beneficiary.service.BeneficiaryService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -29,11 +32,15 @@ import java.util.List;
 @RestController
 @RequestMapping("/beneficiaries")
 @RequiredArgsConstructor
+@Slf4j
 public class BeneficiaryController {
 
     private final BeneficiaryService beneficiaryService;
     private final OwnershipAuthorizationService ownershipAuthorizationService;
     private final AuditIdentityService auditIdentityService;
+
+    @Autowired(required = false)
+    private AuditLogService auditLogService;
 
     // ============================================================
     // REGISTER BENEFICIARY
@@ -283,12 +290,14 @@ public class BeneficiaryController {
 
         ownershipAuthorizationService.requireBeneficiaryReviewAccess(id);
 
-        return ResponseEntity.ok(
-                beneficiaryService.getDocumentById(
-                        id,
-                        documentId
-                )
+        DocumentResponse response = beneficiaryService.getDocumentById(
+                id,
+                documentId
         );
+
+        recordDocumentAccessAudit("DOCUMENT_VIEWED", documentId, response);
+
+        return ResponseEntity.ok(response);
     }
 
     // ============================================================
@@ -314,6 +323,8 @@ public class BeneficiaryController {
                         id,
                         documentId
                 );
+
+        recordDocumentAccessAudit("DOCUMENT_DOWNLOADED", documentId, meta);
 
         String mimeType =
                 meta.getMimeType() != null
@@ -359,5 +370,45 @@ public class BeneficiaryController {
                 headers,
                 HttpStatus.OK
         );
+    }
+
+    private void recordDocumentAccessAudit(
+            String action,
+            Long documentId,
+            DocumentResponse meta) {
+        if (auditLogService == null) {
+            return;
+        }
+        try {
+            String docType = (meta != null && meta.getDocumentType() != null)
+                    ? meta.getDocumentType().name()
+                    : "UNKNOWN";
+            String description = "Document type: " + docType;
+            Long officerId = auditIdentityService.resolveOfficerId(null);
+            if (officerId != null) {
+                auditLogService.createAuditLog(
+                        officerId,
+                        action,
+                        "BENEFICIARY_DOCUMENT",
+                        documentId,
+                        description
+                );
+            } else {
+                auditLogService.createBeneficiaryAuditLog(
+                        action,
+                        "BENEFICIARY_DOCUMENT",
+                        documentId,
+                        description
+                );
+            }
+        } catch (Exception ex) {
+            // Never interrupt an authorized document view/download if auditing fails.
+            log.warn(
+                    "Failed to record {} audit log (documentId={}): {}",
+                    action,
+                    documentId,
+                    ex.getMessage()
+            );
+        }
     }
 }
