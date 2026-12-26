@@ -206,6 +206,9 @@ public class DisbursementStageService {
         DisbursementPlan plan =
                 stage.getDisbursementPlan();
 
+        // Enforce strict sequential release order (Stage 1 -> Stage 2 -> Stage 3).
+        requirePreviousStageReleased(stage, plan);
+
         BigDecimal newReleased =
                 plan.getReleasedAmount()
                         .add(stage.getAmount());
@@ -360,5 +363,34 @@ public class DisbursementStageService {
 
         return stage.getDueDate()
                 .isBefore(LocalDate.now());
+    }
+
+    private void requirePreviousStageReleased(
+            DisbursementStage stage,
+            DisbursementPlan plan) {
+        Integer stageNumber = stage.getStageNumber();
+        if (stageNumber == null || stageNumber <= 1) {
+            return;
+        }
+
+        int previousStageNumber = stageNumber - 1;
+        DisbursementStage previous = disbursementStageRepository
+                .findByDisbursementPlanIdAndStageNumber(plan.getId(), previousStageNumber)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Cannot release Stage " + stageNumber
+                                + " because Stage " + previousStageNumber
+                                + " does not exist."
+                ));
+
+        boolean previousReleased = previous.getStatus() == DisbursementStageStatus.RELEASED;
+        boolean treasuryConfirmed = MockTreasuryClient.STATUS_MOCK_CONFIRMED.equals(previous.getTreasuryStatus());
+
+        if (!previousReleased || !treasuryConfirmed) {
+            throw new IllegalStateException(
+                    "Cannot release Stage " + stageNumber
+                            + " before Stage " + previousStageNumber
+                            + " is RELEASED with confirmed Treasury processing."
+            );
+        }
     }
 }
